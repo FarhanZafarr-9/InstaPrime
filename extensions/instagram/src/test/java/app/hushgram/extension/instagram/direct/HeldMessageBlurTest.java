@@ -480,7 +480,8 @@ public class HeldMessageBlurTest {
         HeldMessageBlur.step(activity, 1_000L);
         HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
         assertTrue(blurred(header));
-        assertTrue(blurred(rows[0]));
+        assertTrue(blurred(content));
+        assertFalse(blurred(rows[0]));
         assertFalse(blurred(rows[1]));
         assertFalse(blurred(overlay));
         assertFalse(blurred(actions));

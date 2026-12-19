@@ -62,9 +62,26 @@ public final class PlusMenu {
     }
 
     private static final Map<View, ButtonBinding> buttons = new WeakHashMap<>();
+    /** 459's builder and native plus controller share a host object; the constructor registers here. */
+    private static final Map<Object, WeakReference<View>> hostedButtons = new WeakHashMap<>();
 
     /** Filled by the patch with the composer's verified button field chain. */
     public static View button(Object builder) { return null; }
+
+    /** Filled by the patch into the native plus constructor on builds where the builder has no chain. */
+    public static void bindHost(Object host, @Nullable View view) {
+        if (host == null || view == null) return;
+        synchronized (hostedButtons) { hostedButtons.put(host, new WeakReference<>(view)); }
+    }
+
+    /** Resolves the native plus view registered under the builder's host object. */
+    public static View buttonFor(@Nullable Object host) {
+        if (host == null) return null;
+        synchronized (hostedButtons) {
+            WeakReference<View> ref = hostedButtons.get(host);
+            return ref == null ? null : ref.get();
+        }
+    }
 
     /** Snapshot names before filtering, so visibility follows settings without retaining native items. */
     public static void configure(@Nullable View view, @Nullable List<?> overflow, @Nullable Map<?, ?> byButton) {

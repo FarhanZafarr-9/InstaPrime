@@ -87,7 +87,7 @@ val chatPlusMenuPatch = bytecodePatch(
         requireStatusMethod("plusMenu")
         val site = findPlusMenu()
         val empty = findEmptyPlusMenu()
-        val button = plusButtonFields(site)
+        val button = plusButtonPlan(site)
         readPlusButton(button)
         handPlusMenu(site)
         hideEmptyPlusMenu(empty)

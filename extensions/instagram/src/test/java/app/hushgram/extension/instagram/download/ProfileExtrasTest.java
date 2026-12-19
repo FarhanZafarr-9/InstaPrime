@@ -490,7 +490,7 @@ public class ProfileExtrasTest {
             assertTrue(ProfileExtras.folded(own.right));
 
             ProfileExtras.find(own.right).performClick();
-            PopupMenu menu = ShadowPopupMenu.getLatestPopupMenu();
+            PopupMenu menu = app.hushgram.extension.instagram.settings.StyledPopupMenu.latestForTests();
             assertEquals(Arrays.asList("Save profile picture", "Copy bio", "Jump to a date", "About this account"), titles(menu.getMenu()));
             Shadows.shadowOf(menu).getOnMenuItemClickListener().onMenuItemClick(menu.getMenu().getItem(3));
             assertEquals(Collections.singletonList("about 1234 session from ProfileMore"), ran);
@@ -505,7 +505,8 @@ public class ProfileExtrasTest {
             own.bind();
             assertNotNull(ProfileExtras.find(own.right));
             ProfileExtras.find(own.right).performClick();
-            assertEquals(Arrays.asList("Jump to a date", "About this account"), titles(ShadowPopupMenu.getLatestPopupMenu().getMenu()));
+            assertEquals(Arrays.asList("Jump to a date", "About this account"),
+                    titles(app.hushgram.extension.instagram.settings.StyledPopupMenu.latestForTests().getMenu()));
 
             // A bar with room for everything keeps its buttons where they were.
             Settings.PROFILE_EXTRAS_BUTTON.save(true);

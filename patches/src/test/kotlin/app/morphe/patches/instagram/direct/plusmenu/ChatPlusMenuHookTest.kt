@@ -108,17 +108,40 @@ class ChatPlusMenuHookTest {
         val availability = globalMutableClassDefBy(empty.owner).methods.single {
             it.name == empty.method && it.parameterTypes.map(Any::toString) == empty.parameters
         }.code()
-        assertEquals("$label: empty menu hook once", 1, availability.count {
+        assertEquals("$label: empty menu hook on every branch", empty.branches.size, availability.count {
             it.reference() == "$PLUS_MENU->empty(Ljava/util/List;)Z"
         })
         val site = context.findPlusMenu()
-        val buttonFields = context.plusButtonFields(site)
-        assertEquals("$label: controller, plus controller, plus icon", 3, buttonFields.size)
-        context.readPlusButton(buttonFields)
+        val buttonPlan = context.plusButtonPlan(site)
+        context.readPlusButton(buttonPlan)
         val buttonReader = globalMutableClassDefBy(PLUS_MENU).methods.single { it.name == "button" }.code()
-        for (field in buttonFields) assertTrue("$label: reads verified field $field", buttonReader.any {
-            it.reference() == field.toString()
-        })
+        when (buttonPlan) {
+            is PlusButtonPlan.Direct -> {
+                assertEquals("$label: controller, plus controller, plus icon", 3, buttonPlan.fields.size)
+                for (field in buttonPlan.fields) assertTrue("$label: reads verified field $field", buttonReader.any {
+                    it.reference() == field.toString()
+                })
+            }
+            is PlusButtonPlan.Keyed -> {
+                assertTrue("$label: builder reads its verified host field", buttonReader.any {
+                    it.reference() == buttonPlan.builderKey.toString()
+                })
+                assertTrue("$label: asks the extension for the host's plus view", buttonReader.any {
+                    it.reference() == "$PLUS_MENU->buttonFor(Ljava/lang/Object;)Landroid/view/View;"
+                })
+                val constructor = globalMutableClassDefBy(buttonPlan.registration.definingClass).methods.single {
+                    it.name == "<init>" && it.parameterTypes.map(Any::toString) ==
+                        buttonPlan.registration.parameterTypes.map(Any::toString)
+                }.code()
+                assertTrue("$label: native plus constructor registers its view", constructor.any {
+                    it.reference() == "$PLUS_MENU->bindHost(Ljava/lang/Object;Landroid/view/View;)V"
+                })
+                for (field in listOf(buttonPlan.hostKey, buttonPlan.view)) assertTrue(
+                    "$label: registration reads verified field $field",
+                    constructor.any { it.reference() == field.toString() },
+                )
+            }
+        }
         val holder = kept.single { it.type == site.type }
         val own = holder.methods.single {
             it.name == site.name && it.parameterTypes.map(CharSequence::toString) == site.parameters

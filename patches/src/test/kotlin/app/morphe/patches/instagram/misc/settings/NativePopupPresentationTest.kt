@@ -85,9 +85,13 @@ class NativePopupPresentationTest {
             }
             assertEquals(if (choice.method == plan.inbox) nativePopulations else 0, preparations.size)
             for (callAt in preparations.asReversed()) {
-                assertEquals(Opcode.MOVE_OBJECT_FROM16, patched[callAt - 2].opcode)
                 assertEquals(Opcode.MOVE_OBJECT_FROM16, patched[callAt - 1].opcode)
-                repeat(3) { patched.removeAt(callAt - 2) }
+                repeat(2) { patched.removeAt(callAt - 1) }
+            }
+            if (choice.method == plan.inbox) {
+                assertTrue("row bounds captured at method entry",
+                    patched.first().let { it is ReferenceInstruction && it.reference.toString().endsWith("InboxPopup;->rowBounds(Landroid/graphics/RectF;)V") })
+                patched.removeAt(0)
             }
             // dexlib may change payload alignment NOPs and widen jumps after insertion.
             // Compare meaningful operations independently of their encoding width.

@@ -332,8 +332,11 @@ internal fun BytecodePatchContext.inboxRenderers(): List<Method> =
 internal fun BytecodePatchContext.tintInboxRowPresses() {
     val action = "Lkotlin/jvm/functions/Function0;"
     val string = "Ljava/lang/String;"
-    fun MethodReference.isDelegate() = parameterTypes.size == 9 && returnType == parameterTypes[1].toString() &&
-        parameterTypes.drop(3).map(CharSequence::toString) == listOf(string, string, action, action, "Z", "Z")
+    fun MethodReference.isDelegate() = parameterTypes.size in 9..10 && returnType == parameterTypes[1].toString() &&
+        parameterTypes.drop(3).map(CharSequence::toString) in listOf(
+            listOf(string, string, action, action, "Z", "Z"),
+            listOf(string, string, action, action, action, "Z", "Z"),
+        )
     fun MethodReference.isWrapper() = parameterTypes.size == 6 && returnType == parameterTypes[0].toString() &&
         parameterTypes.drop(2).map(CharSequence::toString) == listOf(string, action, action, "Z")
     val rows = inboxRenderers()

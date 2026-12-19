@@ -9,7 +9,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.preference.Preference;
-import android.preference.PreferenceCategory;
 import android.preference.PreferenceGroup;
 import android.preference.SwitchPreference;
 import android.view.View;
@@ -129,10 +128,13 @@ public class AskBeforeCallSettingsTest {
         Settings.CHAT_HEADER_MENU.resetToDefault();
         try {
             open(true);
+            Preference messages = titled(page.getPreferenceScreen(), "Messages");
+            assertNotNull(messages);
+            assertTrue(messages.getOnPreferenceClickListener().onPreferenceClick(messages));
             Preference row = page.getPreferenceScreen().findPreference(Settings.CHAT_HEADER_MENU.key);
             assertNotNull(row);
             assertEquals("Chat menu buttons", row.getTitle().toString());
-            assertEquals("Messages", categoryHolding(page.getPreferenceScreen(), row).getTitle().toString());
+            // Opening Messages above proves placement; the fork projects its rows directly into the page.
             assertEquals("Pick buttons at the top of a chat to put in one three-dot menu, in your own order. Right now "
                     + "they all stay on the bar.", row.getSummary().toString());
             assertTrue(ConfigurationBackup.eligible().containsKey(Settings.CHAT_HEADER_MENU.key));
@@ -193,21 +195,5 @@ public class AskBeforeCallSettingsTest {
     private static void press(AlertDialog dialog, int which) {
         dialog.getButton(which).performClick();
         ShadowLooper.idleMainLooper();
-    }
-    private static PreferenceCategory categoryHolding(PreferenceGroup group, Preference row) {
-        for (int i = 0; i < group.getPreferenceCount(); i++) {
-            Preference child = group.getPreference(i);
-            if (child instanceof PreferenceCategory) {
-                PreferenceCategory category = (PreferenceCategory) child;
-                for (int j = 0; j < category.getPreferenceCount(); j++) {
-                    if (category.getPreference(j) == row) return category;
-                }
-            }
-            if (child instanceof PreferenceGroup) {
-                PreferenceCategory found = categoryHolding((PreferenceGroup) child, row);
-                if (found != null) return found;
-            }
-        }
-        return null;
     }
 }

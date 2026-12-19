@@ -14,7 +14,6 @@ import app.morphe.patches.instagram.misc.extension.classesCallingInto
 import app.morphe.patches.instagram.misc.extension.classesHolding
 import app.morphe.patches.instagram.misc.extension.freeLocalsAt
 import app.morphe.patches.instagram.misc.extension.parameterRegisterNumber
-import app.morphe.patches.instagram.misc.extension.requireParameterIntact
 import app.morphe.util.addInstructionsAtControlFlowLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -92,12 +91,14 @@ internal fun BytecodePatchContext.nativePopupPlan(): NativePopupPlan {
     val primaryAt = primary.popupCode().indices.singleOrNull { at -> primary.popupCode()[at].popupCall()?.let {
         it.definingClass == renderer.type && it.parameterTypes.map(Any::toString) == listOf("Ljava/util/List;")
     } == true } ?: refuse("primary message popup population changed")
-    val primaryX = primary.popupCode().filter { it.opcode == Opcode.NEW_INSTANCE }.mapNotNull {
+    val primaryOwners = primary.popupCode().filter { it.opcode == Opcode.NEW_INSTANCE }.mapNotNull {
         val type = ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type ?: return@mapNotNull null
         val owner = globalClassDefByOrNull(type) ?: return@mapNotNull null
         if (owner.fields.none { field -> field.type == renderer.type }) return@mapNotNull null
-        owner.superclass?.let { parent -> globalClassDefByOrNull(parent) }
-    }.flatMap { it.methods }.filter {
+        owner
+    }
+    val primaryParents = primaryOwners.mapNotNull { it.superclass }.mapNotNull { globalClassDefByOrNull(it) }
+    val primaryX = (primaryOwners.flatMap { it.methods } + primaryParents.flatMap { it.methods }).filter {
         it.returnType == "I" && it.parameterTypes.map(Any::toString) ==
             listOf("Landroid/view/View;", "Landroidx/slidingpanelayout/widget/SlidingPaneLayout;")
     }.distinctBy { it.toString() }.singleOrNull() ?: refuse("no unique primary horizontal position")
@@ -205,18 +206,19 @@ internal fun BytecodePatchContext.applyNativePopupPlan(plan: NativePopupPlan) {
             it.parameterTypes.map(Any::toString) == listOf("Ljava/util/List;") } == true
     }
     if (preparations.isEmpty()) throw PatchException("Inbox popup: no native menu population")
+    // 459's Redex reuses p0 before the population calls; capture the bounds at method entry.
+    val boundsRegister = inbox.parameterRegisterNumber(0)
+    inbox.addInstructions(0, "invoke-static/range {v$boundsRegister .. v$boundsRegister}, $helper->rowBounds(Landroid/graphics/RectF;)V")
     for ((index, instruction) in preparations.asReversed()) {
         val popup = when (instruction) {
             is FiveRegisterInstruction -> instruction.registerC
             is RegisterRangeInstruction -> instruction.startRegister
             else -> throw PatchException("Inbox popup: unsupported population call")
         }
-        inbox.requireParameterIntact("Inbox popup", 0, listOf(index + 1))
-        val locals = inbox.freeLocalsAt("Inbox popup", index + 1, 2, except = listOf(popup))
+        val locals = inbox.freeLocalsAt("Inbox popup", index + 1, 1, except = listOf(popup))
         inbox.addInstructionsAtControlFlowLabel(index + 1, """
             move-object/from16 v${locals[0]}, v$popup
-            move-object/from16 v${locals[1]}, v${inbox.parameterRegisterNumber(0)}
-            invoke-static {v${locals[0]}, v${locals[1]}}, $helper->prepare(Landroid/widget/PopupWindow;Landroid/graphics/RectF;)V
+            invoke-static {v${locals[0]}}, $helper->prepare(Landroid/widget/PopupWindow;)V
         """)
     }
 }

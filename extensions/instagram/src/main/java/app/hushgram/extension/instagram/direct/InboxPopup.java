@@ -12,7 +12,13 @@ import java.util.WeakHashMap;
 /** Shows the existing native inbox menu without the thread-preview overlay. */
 public final class InboxPopup {
     private static final Map<View, Entry> pending = new WeakHashMap<>();
+    /** The current row bounds captured at the inbox menu method's entry (459 reuses p0). */
+    private static final ThreadLocal<RectF> rowBounds = new ThreadLocal<>();
     private InboxPopup() { }
+
+    public static void rowBounds(RectF bounds) {
+        if (bounds == null) rowBounds.remove(); else rowBounds.set(new RectF(bounds));
+    }
 
     private static final class Entry {
         final WeakReference<PopupWindow> popup;
@@ -30,8 +36,13 @@ public final class InboxPopup {
         if (bounds != null && !bounds.isEmpty()) pending.put(content, new Entry(popup, bounds));
     }
 
+    public static void prepare(PopupWindow popup) {
+        prepare(popup, rowBounds.get());
+    }
+
     /** False leaves the original native overlay available as a fallback. */
     public static boolean show(View anchor, View content) {
+        rowBounds.remove();
         Entry entry = pending.remove(content);
         PopupWindow popup = entry == null ? null : entry.popup.get();
         if (popup == null || anchor == null || !anchor.isAttachedToWindow()
