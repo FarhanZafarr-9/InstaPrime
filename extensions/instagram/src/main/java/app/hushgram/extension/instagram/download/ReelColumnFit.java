@@ -123,7 +123,8 @@ public final class ReelColumnFit {
     /** Whether any icon HushGram adds to the column is on. Paused answers no. Never throws. */
     static boolean anyIconOn() {
         return ReelDownloadButton.iconOn() || ReelFullScreenButton.on() || ReelSpeedButton.on() || ReelTextButton.on()
-                || ReelSoundButton.on() || ReelNotInterestedButton.on() || ReelBlockButton.on() || ReelMuteButton.on();
+                || ReelSoundButton.on() || ReelNotInterestedButton.on() || ReelBlockButton.on() || ReelMuteButton.on()
+                || ReelPlayPauseButton.on();
     }
 
     /** Whether columns are fitted now: the settings read, HushGram not paused, an added icon on. */
@@ -146,7 +147,8 @@ public final class ReelColumnFit {
     /** How many of the icons HushGram adds to the column are switched on. Paused answers none. */
     static int iconsOn() {
         boolean[] on = {ReelDownloadButton.iconOn(), ReelFullScreenButton.on(), ReelSpeedButton.on(), ReelTextButton.on(),
-                ReelSoundButton.on(), ReelNotInterestedButton.on(), ReelBlockButton.on(), ReelMuteButton.on()};
+                ReelSoundButton.on(), ReelNotInterestedButton.on(), ReelBlockButton.on(), ReelMuteButton.on(),
+                ReelPlayPauseButton.on()};
         int count = 0;
         for (boolean each : on) if (each) count++;
         return count;
@@ -160,6 +162,13 @@ public final class ReelColumnFit {
     static Object icon(Drawable drawable, CharSequence description, Function1<Object, Object> click, long size, long margin) {
         float now = shareFor(size, margin);
         return ReelDownloadButton.bridge.icon(drawable, description, click, scaled(size, now), scaled(margin, now));
+    }
+
+    /** {@link #icon} with a press and hold too, which the Download icon asks what to save on (#792). */
+    static Object heldIcon(Drawable drawable, CharSequence description, Function1<Object, Object> click,
+                           Function1<Object, Object> hold, long size, long margin) {
+        float now = shareFor(size, margin);
+        return ReelDownloadButton.bridge.heldIcon(drawable, description, click, hold, scaled(size, now), scaled(margin, now));
     }
 
     /**

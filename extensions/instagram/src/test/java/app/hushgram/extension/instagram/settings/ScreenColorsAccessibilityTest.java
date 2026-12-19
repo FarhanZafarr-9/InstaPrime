@@ -18,6 +18,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.preference.Preference;
 import android.preference.SwitchPreference;
@@ -77,7 +78,7 @@ public class ScreenColorsAccessibilityTest {
         RuntimeEnvironment.getApplication().getApplicationInfo().targetSdkVersion = 37;
         RuntimeEnvironment.getApplication().getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         RuntimeEnvironment.setFontScale(1f);
-        Settings.SIGN_IN_NOTICE_HIDDEN.save(true);
+        HushgramPreferenceFragment.riskNoticeOffForTests = true;
         Settings.TAB_ORDER.resetToDefault();
         Settings.DOWNLOAD_QUALITY.resetToDefault();
         BaseSettings.SAFE_MODE.save(false);
@@ -91,7 +92,7 @@ public class ScreenColorsAccessibilityTest {
         for (AlertDialog alert : opened) alert.dismiss();
         if (controller != null) controller.close();
         Utils.awaitBackgroundTasksForTests();
-        Settings.SIGN_IN_NOTICE_HIDDEN.resetToDefault();
+        HushgramPreferenceFragment.riskNoticeOffForTests = false;
         Settings.TAB_ORDER.resetToDefault();
         Settings.DOWNLOAD_QUALITY.resetToDefault();
         PatchFamily.inBuildForTests = null;
@@ -107,9 +108,11 @@ public class ScreenColorsAccessibilityTest {
     @Test public void theLightPageKeepsEveryPartReadableOnWhite() {
         ScreenColors light = ScreenColors.LIGHT;
         assertTrue(light.light);
-        assertEquals(Color.WHITE, light.background);
+        // #970: white cards of rows on a light grey page.
+        assertEquals(0xFFF2F2F7, light.background);
+        assertEquals(Color.WHITE, light.rows);
         assertEquals(Color.WHITE, light.dialog);
-        contrast("card on the page", light.card, light.background, 1.05);
+        contrast("card on the page", light.rows, light.background, 1.05);
         readable(light);
         ColorStateList summary = light.disabledSummary();
         int reason = color(summary, false, false);
@@ -184,17 +187,19 @@ public class ScreenColorsAccessibilityTest {
     }
 
     private static void readable(ScreenColors colors) {
-        for (int surface : new int[]{colors.background, colors.card, colors.dialog}) {
+        // #970: the rows sit on their own card colour, and a switch that's on is green.
+        for (int surface : new int[]{colors.background, colors.card, colors.dialog, colors.rows}) {
             contrast("title", colors.title, surface, 4.5);
             contrast("summary", colors.summary, surface, 4.5);
             contrast("heading and secondary action", colors.heading, surface, 4.5);
             contrast("validation error", colors.error, surface, 4.5);
-            contrast("enabled on track", colors.accent, surface, 3.0);
+            contrast("checked control", colors.accent, surface, 3.0);
+            contrast("enabled on track", colors.switchOn, surface, 3.0);
             contrast("enabled off track", colors.switchOff, surface, 3.0);
         }
         contrast("icon", colors.heading, colors.iconSurface, 3.0);
         contrast("filled action text", colors.onAccent, colors.accent, 4.5);
-        contrast("thumb on checked track", colors.onAccent, colors.accent, 3.0);
+        contrast("thumb on checked track", colors.onAccent, colors.switchOn, 3.0);
         contrast("thumb on unchecked track", colors.offThumb(), colors.switchOff, 3.0);
     }
 
@@ -388,6 +393,7 @@ public class ScreenColorsAccessibilityTest {
         assertTrue("The reason line still looks unavailable", Color.alpha(reason) < 0xFF);
         for (ScreenColors look : new ScreenColors[]{new ScreenColors(false), new ScreenColors(true)}) {
             contrast("disabled summary on the card", over(reason, look.card), look.card, 4.5);
+            contrast("disabled summary on the row", over(reason, look.rows), look.rows, 4.5);
             contrast("disabled summary on the page", over(reason, look.background), look.background, 4.5);
         }
     }

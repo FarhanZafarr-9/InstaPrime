@@ -329,6 +329,7 @@ public final class BackgroundPlay {
             if (ours) Utils.runOnMainThread(() -> afterStart(player, place, true));
             SettingsPause.started(player);
             ReelsPipButtons.started(player);
+            ReelsPipStills.started(player);
         } catch (Throwable t) {
             HookStatus.threw(FamilyNames.BACKGROUND_PLAY, "player start", t);
         }
@@ -1608,6 +1609,7 @@ public final class BackgroundPlay {
             } catch (Throwable t) {
                 HookStatus.threw(FamilyNames.BACKGROUND_PLAY, "activity pause", t);
             }
+            PipWindowWidths.screenLeft(activity);
         }
 
         private void screenOff(Activity activity) {
@@ -1640,6 +1642,7 @@ public final class BackgroundPlay {
             } catch (Throwable t) {
                 HookStatus.threw(FamilyNames.BACKGROUND_PLAY, "story screen stop", t);
             }
+            PipWindowWidths.screenLeft(activity);
         }
 
         @Override
@@ -1654,6 +1657,7 @@ public final class BackgroundPlay {
             } catch (Throwable t) {
                 HookStatus.threw(FamilyNames.BACKGROUND_PLAY, "story screen resume", t);
             }
+            PipWindowWidths.screenResumed(activity);
         }
 
         @Override

@@ -5,9 +5,11 @@
 package app.morphe.patches.instagram.stories.tray
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.instagram.download.pandoGetter
 import app.morphe.patches.instagram.feed.requireOneKindField
 import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
@@ -15,24 +17,34 @@ import app.morphe.patches.instagram.misc.extension.classesCalling
 import app.morphe.patches.instagram.misc.extension.classesHolding
 import app.morphe.patches.instagram.misc.extension.classesLoadingString
 import app.morphe.patches.instagram.misc.extension.enableStatus
+import app.morphe.patches.instagram.misc.extension.freeLocalsAt
 import app.morphe.patches.instagram.misc.extension.instagramExtensionPatch
 import app.morphe.patches.instagram.misc.extension.loadsString
 import app.morphe.patches.instagram.misc.extension.patchLog
+import app.morphe.patches.instagram.misc.extension.poolAsks
+import app.morphe.patches.instagram.misc.extension.pooledString
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.flags.FlagLoad
 import app.morphe.patches.instagram.misc.flags.answerFlagLoads
 import app.morphe.patches.instagram.misc.flags.findFlagLoads
 import app.morphe.patches.instagram.misc.settings.EXTENSION_ROOT
 import app.morphe.patches.instagram.misc.settings.settingsPatch
+import app.morphe.patches.instagram.reels.partnership.fillStub
+import app.morphe.patches.instagram.reels.partnership.isStaticStub
 import app.morphe.patches.instagram.stories.seen.userIdGetter
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.ControlFlow
+import app.morphe.util.addInstructionsAtControlFlowLabel
 import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -89,6 +101,19 @@ internal const val TRAY_REMAINING = "remaining_reel_ids_to_fetch"
 /** The kept interface every stories tray item implements. */
 internal const val TRAY_ITEM_INTF = "Lcom/instagram/model/reels/ReelResponseItemIntf;"
 
+/** The kept class of a stories tray item, which the stored tray keeps one of in each entry. */
+internal const val TRAY_ITEM = "Lcom/instagram/model/reels/ReelResponseItem;"
+
+/**
+ * Instagram's store of the last stories tray it showed, kept on the phone item by item, which a
+ * cold start reads back and shows before the network answers (#991). Its read is the one method of
+ * the class loading [TRAY_CACHE_READ], and [TRAY_CACHE_FILTER] takes the list it reads.
+ */
+internal const val TRAY_CACHE = "Lcom/instagram/reels/store/responsecache/ReelResponseCache;"
+internal const val TRAY_CACHE_READ = "ReelResponseCache.get"
+internal const val TRAY_CACHE_FILTER = "$EXTENSION_PACKAGE/stories/StoriesTray;->stored(Ljava/util/List;)Ljava/util/List;"
+private const val TRAY_CACHE_LIST = "Ljava/util/List;"
+
 /**
  * The tray response's key for the accounts live right now, a list the parser reads next to the
  * tray items, each a broadcast implementing [TRAY_BROADCAST_INTF].
@@ -136,6 +161,8 @@ val hideSuggestedStoriesPatch = bytecodePatch(
 
     execute {
         requireStatusMethod("storiesTray")
+        requireStatusMethod(TRAY_MUTED_STATUS)
+        requireStatusMethod(TRAY_PAGES_STATUS)
         guardTray(findTrayRowBuild())
         val parse = findTrayItemParse()
         val netegoCheck = findStoryNetegoCheck()
@@ -143,12 +170,19 @@ val hideSuggestedStoriesPatch = bytecodePatch(
         val owner = findTrayOwnerOrWarn()
         val live = findTrayLiveParseOrWarn(parse.site)
         val watched = findWatchedTrayOrWarn()
+        val muted = watched?.let { findReelMutedOrWarn(it.tray) }
+        val ownerType = watched?.let { findReelOwnerTypeOrWarn(it.tray) }
+        val viewerNext = findViewerNextReelOrWarn()
+        val stored = findTrayCacheReadOrWarn()
         hookTrayParser(parse, findTrayRemaining(parse.site), live)
+        stored?.let { filterStoredTray(it) }
+        viewerNext?.let { hookViewerNextReel(it) }
         owner?.let { fillTrayOwnerStubs(it) }
         hideMusicCard()
         hideStorySuggestions(netegoCheck)
         hideStoryMidcards(midcards)
         watched?.let { hideWatchedStories(it) }
+        hookTrayAccounts(muted, ownerType)
         enableStatus("storiesTray")
     }
 }
@@ -447,6 +481,65 @@ private fun BytecodePatchContext.passTrayRead(parse: TrayItemParse, hook: String
     )
 }
 
+/** Where the stored tray's read hands back what it read: the read, and the index and register of its one cast to a List. */
+internal class TrayCacheRead(val site: MethodSite, val cast: Int, val register: Int)
+
+/**
+ * Finds the read of the stories tray Instagram stores on the phone: the one method of [TRAY_CACHE]
+ * loading [TRAY_CACHE_READ], and in it the one cast of what it read to a List, which the read
+ * reaches both when the store answers at once and when it resumes after waiting. Checks nothing
+ * jumps in right after the cast, where the hook goes, and that the store keeps each item in an
+ * entry built from the item and a time, with one field of [TRAY_ITEM] the extension reads it from.
+ */
+internal fun BytecodePatchContext.findTrayCacheRead(): TrayCacheRead {
+    val cache = classDefByOrNull(TRAY_CACHE) ?: refuse("there's no $TRAY_CACHE")
+    val reads = cache.methods.filter { loadsString(it, TRAY_CACHE_READ) }
+    val method = reads.singleOrNull() ?: refuse("expected one method of $TRAY_CACHE loading $TRAY_CACHE_READ, found ${reads.size}")
+    val where = "$TRAY_CACHE->${method.name}"
+    val code = method.implementation!!.instructions.toList()
+    if (code.any { it.methodReference()?.signature() == TRAY_CACHE_FILTER }) refuse("$where already calls $TRAY_CACHE_FILTER")
+    val casts = code.indices.filter { at ->
+        code[at].opcode == Opcode.CHECK_CAST && ((code[at] as ReferenceInstruction).reference as TypeReference).type == TRAY_CACHE_LIST
+    }
+    val cast = casts.singleOrNull() ?: refuse("$where casts what it read to a List ${casts.size} times, expected once")
+    val flow = ControlFlow.of(method)
+    if (code.indices.any { (it != cast && cast + 1 in flow.normal[it]) || cast + 1 in flow.exceptional[it] }) {
+        refuse("$where jumps in right after its cast to a List")
+    }
+
+    val entries = cache.methods.flatMap { m ->
+        m.implementation?.instructions?.mapNotNull { instruction ->
+            instruction.methodReference()?.takeIf {
+                it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf(TRAY_ITEM, "J")
+            }?.definingClass
+        } ?: emptyList()
+    }.distinct()
+    val entry = entries.singleOrNull() ?: refuse("$TRAY_CACHE stores its items in ${entries.size} kinds of entry, expected one")
+    val items = classDefByOrNull(entry)?.fields?.count { !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == TRAY_ITEM }
+    if (items != 1) refuse("$entry holds ${items ?: "no"} $TRAY_ITEM fields, expected one")
+    return TrayCacheRead(MethodSite(TRAY_CACHE, method.name, method.parameterTypes.map(CharSequence::toString)), cast, (code[cast] as OneRegisterInstruction).registerA)
+}
+
+/** [findTrayCacheRead], or null with a warning: the patch goes in, and a stored tray shows as Instagram kept it. */
+internal fun BytecodePatchContext.findTrayCacheReadOrWarn(): TrayCacheRead? = try {
+    findTrayCacheRead()
+} catch (moved: PatchException) {
+    patchLog.warning("${moved.message}. Hide suggested stories goes in without filtering the tray stored on the phone.")
+    null
+}
+
+/** Passes the list the stored tray's read hands back through [TRAY_CACHE_FILTER] right after its cast to a List (#991). */
+internal fun BytecodePatchContext.filterStoredTray(read: TrayCacheRead) {
+    val list = read.register
+    mutableMethod(read.site).addInstructions(
+        read.cast + 1,
+        """
+            invoke-static/range { v$list .. v$list }, $TRAY_CACHE_FILTER
+            move-result-object v$list
+        """,
+    )
+}
+
 private const val TRAY_USER = "Lcom/instagram/user/model/User;"
 private const val STORIES_TRAY = "$EXTENSION_PACKAGE/stories/StoriesTray;"
 
@@ -512,6 +605,267 @@ internal fun BytecodePatchContext.fillTrayOwnerStubs(found: TrayOwner) {
         )
     }
 }
+
+/** The mark the story viewer's next-page step logs where it closes on a reel with no stories (#991). */
+internal const val VIEWER_SUGGESTED_STOP = "next_reel_suggested_user_forward"
+
+/** Asked where the story viewer's next-page step gives up on the next reel: a later reel's index to go on to, or -1 (#991). */
+internal const val VIEWER_NEXT_REEL = "$EXTENSION_PACKAGE/stories/StoriesTray;->nextReel(Ljava/lang/Object;I)I"
+
+private const val VIEWER_OBJECT = "Ljava/lang/Object;"
+
+/**
+ * Where the story viewer's next-page step gives up on the next reel in its list (#991). In [site],
+ * both of its checks of that reel jump to the close block at [close]: the reel is missing, or
+ * [empty] on the reel's [model] says it's a suggested account's with no stories. They jump past
+ * the step on to that reel at [advance]. [viewer] holds the viewer, [next] the next reel's index,
+ * [reel] the reel, and [scratch] nothing either place reads. [list] is the viewer's list of reels,
+ * which [count] and [reelAt] read, each called through [countCall] and [reelAtCall].
+ */
+internal class ViewerNextReel(
+    val site: MethodSite,
+    val close: Int,
+    val advance: Int,
+    val viewer: Int,
+    val next: Int,
+    val reel: Int,
+    val scratch: Int,
+    val list: FieldReference,
+    val count: MethodReference,
+    val countCall: String,
+    val reelAt: MethodReference,
+    val reelAtCall: String,
+    val model: FieldReference,
+    val empty: MethodReference,
+    val emptyCall: String,
+)
+
+/**
+ * Finds [ViewerNextReel] in the one instance (boolean)void method holding [VIEWER_SUGGESTED_STOP]:
+ * ReelViewerFragment.F6Z, its nextPage, on 457. There it reads the reel after the one showing from
+ * its list (A2G's DFR), and when that's null or a suggested account's reel with no stories
+ * (01bQ.A0b's A1K), logs the mark and closes the viewer, reels after it or not. Fails when the
+ * checks, the close or the registers aren't as on 457, or the extension can't reach what it reads.
+ */
+internal fun BytecodePatchContext.findViewerNextReel(): ViewerNextReel {
+    val steps = classesLoadingString(VIEWER_SUGGESTED_STOP).filterNot { it.type.startsWith(EXTENSION_ROOT) }.flatMap { classDef ->
+        classDef.methods.filter { method ->
+            !AccessFlags.STATIC.isSet(method.accessFlags) && method.implementation != null && method.returnType == "V" &&
+                method.parameterTypes.map(CharSequence::toString) == listOf("Z") && loadsString(method, VIEWER_SUGGESTED_STOP)
+        }
+    }
+    val method = steps.singleOrNull() ?: refuse("expected one story viewer next-page step holding $VIEWER_SUGGESTED_STOP, found ${steps.size}")
+    val where = "${method.definingClass}->${method.name}"
+    val code = method.implementation!!.instructions.toList()
+    if (code.any { it.methodReference()?.signature() == VIEWER_NEXT_REEL }) refuse("$where already calls $VIEWER_NEXT_REEL")
+    val stop = code.indexOfFirst { it.string() == VIEWER_SUGGESTED_STOP }.takeIf { it >= 0 }
+        ?: poolAsks(code).firstOrNull { (at, number) ->
+            pooledString((code[at] as ReferenceInstruction).reference as MethodReference, number) == VIEWER_SUGGESTED_STOP
+        }?.first
+        ?: refuse("$where doesn't load $VIEWER_SUGGESTED_STOP")
+    val flow = ControlFlow.of(method)
+    fun branch(at: Int): Int? = if (code[at] is OffsetInstruction) flow.normal[at].firstOrNull() else null
+
+    // The list's (int) read, the reel's null test, the reel's model, its (no stories) check, and a yes past the step.
+    fun closeOf(at: Int): Int? {
+        val read = code[at]
+        val call = read.methodReference() ?: return null
+        if (read.opcode != Opcode.INVOKE_INTERFACE && read.opcode != Opcode.INVOKE_VIRTUAL) return null
+        if (call.parameterTypes.map(CharSequence::toString) != listOf("I") || !call.returnType.startsWith("L")) return null
+        val reel = (code.getOrNull(at + 1)?.takeIf { it.opcode == Opcode.MOVE_RESULT_OBJECT } as? OneRegisterInstruction)?.registerA ?: return null
+        val missing = code.getOrNull(at + 2)?.takeIf { it.opcode == Opcode.IF_EQZ } as? OneRegisterInstruction ?: return null
+        val model = code.getOrNull(at + 3)?.takeIf { it.opcode == Opcode.IGET_OBJECT } as? TwoRegisterInstruction ?: return null
+        val asked = code.getOrNull(at + 4)?.takeIf { it.opcode == Opcode.INVOKE_VIRTUAL || it.opcode == Opcode.INVOKE_INTERFACE } ?: return null
+        val answer = code.getOrNull(at + 5)?.takeIf { it.opcode == Opcode.MOVE_RESULT } as? OneRegisterInstruction ?: return null
+        val empty = code.getOrNull(at + 6)?.takeIf { it.opcode == Opcode.IF_NEZ } as? OneRegisterInstruction ?: return null
+        val field = (model as ReferenceInstruction).reference as FieldReference
+        val check = asked.methodReference() ?: return null
+        if (missing.registerA != reel || model.registerB != reel || field.definingClass != call.returnType) return null
+        if (check.definingClass != field.type || check.parameterTypes.isNotEmpty() || check.returnType != "Z") return null
+        val checked = asked as FiveRegisterInstruction
+        if (checked.registerCount != 1 || checked.registerC != model.registerA || answer.registerA != empty.registerA) return null
+        val close = branch(at + 2) ?: return null
+        return close.takeIf { branch(at + 6) == it }
+    }
+    val reads = (0 until stop).filter { closeOf(it) != null }
+    val at = reads.singleOrNull() ?: refuse("expected $where to check its next reel once before $VIEWER_SUGGESTED_STOP, found ${reads.size}")
+    val close = closeOf(at)!!
+    val advance = at + 7
+    if (close <= advance || close > stop) refuse("$where's checks of its next reel don't jump to the close holding $VIEWER_SUGGESTED_STOP")
+    if (code[close - 1].opcode.canContinue()) refuse("$where runs on into its close from the instruction above it")
+    if (code.indices.filter { close in flow.normal[it] } != listOf(at + 2, at + 6) || flow.exceptional.any { close in it }) {
+        refuse("$where reaches its close from somewhere other than its two checks of the next reel")
+    }
+
+    // The viewer stays in this, which nothing writes over; the list is a field of it read into the call's first register.
+    val read = code[at] as FiveRegisterInstruction
+    if (read.registerCount != 2) refuse("$where reads its next reel with ${read.registerCount} registers")
+    val viewer = method.implementation!!.registerCount - 2
+    val writesViewer = code.any { instruction ->
+        val first = (instruction as? OneRegisterInstruction)?.registerA
+        instruction.opcode.setsRegister() && first != null && (first == viewer || (instruction.opcode.setsWideRegister() && first + 1 == viewer))
+    }
+    if (writesViewer) refuse("$where writes over the register holding the viewer")
+    val next = read.registerD
+    val reel = (code[at + 1] as OneRegisterInstruction).registerA
+    val written = listOf(at + 3, at + 5).map { (code[it] as OneRegisterInstruction).registerA }
+    if (next == reel || next in written || reel in written) refuse("$where reuses the next reel's index or the reel before going on to it")
+    if (maxOf(viewer, next, reel) > 15) refuse("$where keeps the viewer, the next index or the reel above v15")
+    val landings = code.indices.flatMap { from -> flow.normal[from].filter { it != from + 1 } }.toSet()
+    val loadAt = (at - 1 downTo 0).firstOrNull { index ->
+        code[index].opcode.setsRegister() && (code[index] as? OneRegisterInstruction)?.registerA == read.registerC
+    }
+    val load = loadAt?.let { code[it] } as? TwoRegisterInstruction
+    if (loadAt == null || load == null || load.opcode != Opcode.IGET_OBJECT || load.registerB != viewer || (loadAt + 1..at).any { it in landings }) {
+        refuse("$where doesn't read its next reel from a list the viewer holds")
+    }
+    val list = (load as ReferenceInstruction).reference as FieldReference
+    val reelAt = code[at].methodReference()!!
+    val counts = code.filter { it.opcode == Opcode.INVOKE_INTERFACE || it.opcode == Opcode.INVOKE_VIRTUAL }.mapNotNull { instruction ->
+        instruction.methodReference()?.takeIf { it.definingClass == list.type && it.parameterTypes.isEmpty() && it.returnType == "I" }
+            ?.let { instruction.opcode to it }
+    }.distinctBy { it.second.signature() }
+    val (countOpcode, count) = counts.singleOrNull() ?: refuse("expected $where to count its reels through one call on ${list.type}, found ${counts.size}")
+    val model = (code[at + 3] as ReferenceInstruction).reference as FieldReference
+    val empty = code[at + 4].methodReference()!!
+
+    // The extension's stubs read the list, the reel's model and its check, so all of them have to be public.
+    fun publicClass(type: String) = classDefByOrNull(type)?.let { AccessFlags.PUBLIC.isSet(it.accessFlags) } == true
+    fun publicField(field: FieldReference) = classDefByOrNull(field.definingClass)?.fields?.any {
+        it.name == field.name && it.type == field.type && AccessFlags.PUBLIC.isSet(it.accessFlags)
+    } == true
+    fun publicMethod(call: MethodReference) = classDefByOrNull(call.definingClass)?.methods?.any {
+        it.name == call.name && it.returnType == call.returnType && AccessFlags.PUBLIC.isSet(it.accessFlags) &&
+            it.parameterTypes.map(CharSequence::toString) == call.parameterTypes.map(CharSequence::toString)
+    } == true
+    val unreachable = listOfNotNull(
+        list.definingClass.takeUnless { publicClass(it) },
+        "${list.definingClass}->${list.name}".takeUnless { publicField(list) },
+        count.signature().takeUnless { publicClass(count.definingClass) && publicMethod(count) },
+        reelAt.signature().takeUnless { publicClass(reelAt.definingClass) && publicMethod(reelAt) },
+        model.definingClass.takeUnless { publicClass(it) },
+        "${model.definingClass}->${model.name}".takeUnless { publicField(model) },
+        empty.signature().takeUnless { publicClass(empty.definingClass) && publicMethod(empty) },
+    )
+    if (unreachable.isNotEmpty()) refuse("the extension can't reach ${unreachable.joinToString()}")
+    val tray = classDefByOrNull(STORIES_TRAY) ?: refuse("the extension has no $STORIES_TRAY")
+    val stubs = listOf(
+        Triple("viewerReelCount", listOf(VIEWER_OBJECT), "I"),
+        Triple("viewerReelAt", listOf(VIEWER_OBJECT, "I"), VIEWER_OBJECT),
+        Triple("emptySuggestedReel", listOf(VIEWER_OBJECT), "Z"),
+    )
+    for ((name, parameters, returns) in stubs) {
+        if (tray.methods.none { it.isStaticStub(name, parameters, returns) }) refuse("$STORIES_TRAY has no static $name")
+    }
+    if (tray.methods.none { it.isStaticStub("nextReel", listOf(VIEWER_OBJECT, "I"), "I") && AccessFlags.PUBLIC.isSet(it.accessFlags) }) {
+        refuse("$STORIES_TRAY has no public static nextReel(Object, int)")
+    }
+
+    val scratch = method.freeLocalsAt(PATCH, close, 1, listOf(advance), except = listOf(viewer, next, reel)).single()
+    return ViewerNextReel(
+        MethodSite(method.definingClass, method.name, listOf("Z")), close, advance, viewer, next, reel, scratch,
+        list, count, invokeOf(countOpcode), reelAt, invokeOf(code[at].opcode), model, empty, invokeOf(code[at + 4].opcode),
+    )
+}
+
+/** [findViewerNextReel], or null with a warning: the patch goes in, and the story viewer closes on reels with no stories as Instagram has it. */
+internal fun BytecodePatchContext.findViewerNextReelOrWarn(): ViewerNextReel? = try {
+    findViewerNextReel()
+} catch (moved: PatchException) {
+    patchLog.warning("${moved.message}. Hide suggested stories goes in without going past reels with no stories in the story viewer.")
+    null
+}
+
+/**
+ * Fills StoriesTray's viewer stubs, then asks [VIEWER_NEXT_REEL] at the close [found] names, on its
+ * own label, so both checks land on the ask. An index back reads that reel from the list into the
+ * reel's register, the index into the next one's, and goes on to it through Instagram's own step;
+ * -1, or no reel there, closes as before.
+ */
+internal fun BytecodePatchContext.hookViewerNextReel(found: ViewerNextReel) {
+    fillViewerReelStubs(found)
+    val method = mutableMethod(found.site)
+    val list = found.list.text()
+    method.addInstructionsAtControlFlowLabel(
+        found.close,
+        """
+            invoke-static { v${found.viewer}, v${found.next} }, $VIEWER_NEXT_REEL
+            move-result v${found.scratch}
+            if-ltz v${found.scratch}, :stock
+            move v${found.next}, v${found.scratch}
+            iget-object v${found.scratch}, v${found.viewer}, $list
+            if-eqz v${found.scratch}, :stock
+            ${found.reelAtCall} { v${found.scratch}, v${found.next} }, ${found.reelAt.signature()}
+            move-result-object v${found.reel}
+            if-nez v${found.reel}, :advance
+            :stock
+            nop
+        """,
+        ExternalLabel("advance", method.getInstruction(found.advance)),
+    )
+}
+
+/** Writes StoriesTray's viewerReelCount, viewerReelAt and emptySuggestedReel to read what [found] names. */
+private fun BytecodePatchContext.fillViewerReelStubs(found: ViewerNextReel) {
+    val viewer = found.list.definingClass
+    val list = found.list.text()
+    val reel = found.model.definingClass
+    fillStub(
+        STORIES_TRAY, "viewerReelCount", "I", 2,
+        """
+            instance-of v0, p0, $viewer
+            if-eqz v0, :none
+            check-cast p0, $viewer
+            iget-object v0, p0, $list
+            if-eqz v0, :none
+            ${found.countCall} { v0 }, ${found.count.signature()}
+            move-result v0
+            return v0
+            :none
+            const/4 v0, 0x0
+            return v0
+        """,
+    )
+    fillStub(
+        STORIES_TRAY, "viewerReelAt", VIEWER_OBJECT, 3,
+        """
+            instance-of v0, p0, $viewer
+            if-eqz v0, :none
+            check-cast p0, $viewer
+            iget-object v0, p0, $list
+            if-eqz v0, :none
+            ${found.reelAtCall} { v0, p1 }, ${found.reelAt.signature()}
+            move-result-object v0
+            return-object v0
+            :none
+            const/4 v0, 0x0
+            return-object v0
+        """,
+        listOf(VIEWER_OBJECT, "I"),
+    )
+    fillStub(
+        STORIES_TRAY, "emptySuggestedReel", "Z", 2,
+        """
+            instance-of v0, p0, $reel
+            if-eqz v0, :no
+            check-cast p0, $reel
+            iget-object v0, p0, ${found.model.text()}
+            if-eqz v0, :no
+            ${found.emptyCall} { v0 }, ${found.empty.signature()}
+            move-result v0
+            return v0
+            :no
+            const/4 v0, 0x0
+            return v0
+        """,
+    )
+}
+
+private fun invokeOf(opcode: Opcode) = if (opcode == Opcode.INVOKE_INTERFACE) "invoke-interface" else "invoke-virtual"
+
+private fun MethodReference.signature() = "$definingClass->$name(${parameterTypes.joinToString("")})$returnType"
+
+private fun FieldReference.text() = "$definingClass->$name:$type"
 
 private fun BytecodePatchContext.mutableMethod(site: MethodSite) = mutableClassDefBy(site.type).methods.single {
     it.name == site.name && it.parameterTypes.map(CharSequence::toString) == site.parameters

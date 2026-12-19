@@ -44,6 +44,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import app.hushgram.extension.instagram.direct.MessagesLock;
+import app.hushgram.extension.instagram.explore.SearchMapButton;
 import app.hushgram.extension.instagram.media.SettingsPause;
 import app.hushgram.extension.instagram.misc.Fonts;
 import app.hushgram.extension.shared.L10n;
@@ -63,7 +64,12 @@ public final class SettingsDialog extends DialogFragment {
     static final int CONTAINER_ID = 0x48474301;
     /** The bar under the page that restarts Instagram while a change waits on it. */
     static final int RESTART_ID = 0x48474302;
-    static final int RESTART_ACTION_ID = 0x48474303;
+    static final int RESTART_ACTION_ID = 0x48474305;
+    /** The bar under the page with Undo, after Reset to defaults (#970), and its Undo. */
+    static final int UNDO_ID = 0x48474303;
+    static final int UNDO_ACTION_ID = 0x48474304;
+    /** How long Undo stays when a screen reader asks for no more time than usual. */
+    static final int UNDO_SHOWN_MS = 8000;
     private static final String PAGE_FAILED = "hushgram.page_failed";
     /** The argument naming the inline section to expand after Restart now. */
     static final String START_PAGE = "hushgram_start_page";
@@ -76,6 +82,9 @@ public final class SettingsDialog extends DialogFragment {
     private ImageButton backButton;
     private String headingIcon;
     private View restart;
+    private LinearLayout undoBar;
+    private final Handler undoTimer = new Handler(Looper.getMainLooper());
+    private final Runnable undoExpires = this::hideUndo;
     private boolean countedOpen;
     /** The lock's checks on this dialog's window while it's started. */
     private Window lockWindow;
@@ -187,6 +196,8 @@ public final class SettingsDialog extends DialogFragment {
         };
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(palette.background);
+        // The picked Settings language's way, so English on an Arabic phone reads left to right (#947).
+        root.setLayoutDirection(rightToLeft() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
 
         FrameLayout bar = new FrameLayout(getContext());
         bar.setPadding(dp(24), dp(4), dp(24), dp(4));
@@ -244,6 +255,7 @@ public final class SettingsDialog extends DialogFragment {
         FrameLayout container = new FrameLayout(getContext());
         container.setId(CONTAINER_ID);
         root.addView(container, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(undoBar(palette), restartBarSpace());
         root.addView(restartBar(palette), restartBarSpace());
 
         keepOffTheBars(root);
@@ -334,19 +346,135 @@ public final class SettingsDialog extends DialogFragment {
                 new android.graphics.drawable.ColorDrawable(Color.WHITE)));
     }
 
-    /** Restart now's colours from [palette]. */
-    private void paintRestart(TextView bar, ScreenColors palette) {
-        bar.setTextColor(palette.title);
-        // A restart arrow and the heading blue's edge mark it as something to tap, not a notice.
-        android.graphics.drawable.Drawable arrow = SettingsIcons.icon(getContext(), SettingsIcons.TOOLS, palette.heading);
-        arrow.setBounds(0, 0, dp(24), dp(24));
-        bar.setCompoundDrawablesRelative(arrow, null, null, null);
+    /** Restart now's green (Material green 800): white text on it stays above 4.5:1. */
+    static final int RESTART_GREEN = 0xFF2E7D32;
+    /** The see-through white the glyph's tile and the press ripple use on that green. */
+    static final int RESTART_TINT = 0x40FFFFFF;
+
+    /**
+     * Restart now's colours: a solid green button in every look, with white bold text, the restart
+     * glyph on a lighter tile and a white chevron, so a change that waits on a restart stands out
+     * from the rows above it (#970 had it as a row-coloured card; Matt, 2026-12-03, asked for it
+     * green and more obviously important). The page's look no longer changes it.
+     */
+    private void paintRestart(TextView bar) {
+        bar.setTextColor(Color.WHITE);
+        android.graphics.drawable.Drawable glyph = SettingsIcons.icon(getContext(), SettingsIcons.TOOLS, Color.WHITE);
+        int inset = dp(CategoryTiles.GLYPH_INSET_DP);
+        android.graphics.drawable.LayerDrawable tile = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                CategoryTiles.tile(getContext(), RESTART_TINT),
+                new android.graphics.drawable.InsetDrawable(glyph, inset)});
+        tile.setBounds(0, 0, dp(CategoryTiles.TILE_DP), dp(CategoryTiles.TILE_DP));
+        ScreenColors.Chevron chevron = new ScreenColors.Chevron(Color.WHITE, dp(2), 0);
+        // As wide as the tile, so the centred text sits in the middle of the bar. The chevron draws
+        // in the middle of its bounds, the same distance from its edge as the tile's middle.
+        chevron.setBounds(0, 0, dp(CategoryTiles.TILE_DP), dp(24));
+        bar.setCompoundDrawablesRelative(tile, null, chevron, null);
         android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
-        surface.setColor(palette.card);
-        surface.setCornerRadius(dp(12));
-        surface.setStroke(dp(1), palette.heading);
+        surface.setColor(RESTART_GREEN);
+        surface.setCornerRadius(dp(ScreenColors.CARD_RADIUS_DP));
         bar.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(ScreenColors.half(palette.heading)), surface, surface));
+                android.content.res.ColorStateList.valueOf(RESTART_TINT), surface, surface));
+        bar.setElevation(dp(6));
+    }
+
+    /**
+     * Undo after Reset to defaults (#970), under the page like Restart now, so the rows stay where
+     * they are when it comes and goes. It goes by itself after a while, longer when the phone's
+     * accessibility settings ask for more time to act.
+     */
+    private LinearLayout undoBar(ScreenColors palette) {
+        LinearLayout bar = new LinearLayout(getContext());
+        undoBar = bar;
+        bar.setId(UNDO_ID);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPaddingRelative(dp(16), dp(4), dp(4), dp(4));
+        bar.setMinimumHeight(dp(56));
+        TextView message = new TextView(getContext());
+        message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        message.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        // Said when it comes in, as a snackbar is.
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        bar.addView(message, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView undo = new TextView(getContext());
+        undo.setId(UNDO_ACTION_ID);
+        undo.setText(L10n.t(getContext(), "Undo"));
+        undo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        undo.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        undo.setGravity(Gravity.CENTER);
+        undo.setMinWidth(dp(64));
+        undo.setMinimumWidth(dp(64));
+        undo.setMinHeight(dp(48));
+        undo.setMinimumHeight(dp(48));
+        undo.setPaddingRelative(dp(16), 0, dp(16), 0);
+        undo.setFocusable(true);
+        undo.setClickable(true);
+        undo.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Button.class.getName());
+            }
+        });
+        bar.addView(undo, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        paintUndo(bar, palette);
+        bar.setVisibility(View.GONE);
+        return bar;
+    }
+
+    private void paintUndo(LinearLayout bar, ScreenColors palette) {
+        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+        surface.setColor(palette.rows);
+        surface.setCornerRadius(dp(ScreenColors.CARD_RADIUS_DP));
+        surface.setStroke(Math.max(1, dp(1)), palette.flat ? palette.outline : palette.divider);
+        bar.setBackground(surface);
+        bar.setElevation(dp(4));
+        ((TextView) bar.getChildAt(0)).setTextColor(palette.title);
+        TextView undo = bar.findViewById(UNDO_ACTION_ID);
+        undo.setTextColor(ScreenColors.dimmedWhenDisabled(palette.heading));
+        android.graphics.drawable.GradientDrawable focus = new android.graphics.drawable.GradientDrawable();
+        focus.setColor(Color.TRANSPARENT);
+        focus.setCornerRadius(dp(12));
+        focus.setStroke(dp(2), palette.interactionOutline(Color.TRANSPARENT));
+        undo.setBackground(new android.graphics.drawable.RippleDrawable(
+                ScreenColors.interactionRipple(palette.heading), focus, null).mutate());
+    }
+
+    /** Shows [message] with Undo under the page; a tap on Undo runs [undo] and takes the bar away. */
+    void showUndo(CharSequence message, Runnable undo) {
+        LinearLayout bar = undoBar;
+        if (bar == null) return;
+        ((TextView) bar.getChildAt(0)).setText(message);
+        bar.findViewById(UNDO_ACTION_ID).setOnClickListener(tapped -> {
+            hideUndo();
+            undo.run();
+        });
+        bar.setVisibility(View.VISIBLE);
+        undoTimer.removeCallbacks(undoExpires);
+        int shown = UNDO_SHOWN_MS;
+        android.view.accessibility.AccessibilityManager accessibility = getContext() == null ? null
+                : getContext().getSystemService(android.view.accessibility.AccessibilityManager.class);
+        if (accessibility != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            shown = accessibility.getRecommendedTimeoutMillis(UNDO_SHOWN_MS,
+                    android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+                            | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        }
+        undoTimer.postDelayed(undoExpires, shown);
+    }
+
+    /** Takes Undo away, if it's there. */
+    void hideUndo() {
+        undoTimer.removeCallbacks(undoExpires);
+        LinearLayout bar = undoBar;
+        if (bar == null || bar.getVisibility() == View.GONE) return;
+        bar.setVisibility(View.GONE);
+        bar.findViewById(UNDO_ACTION_ID).setOnClickListener(null);
+    }
+
+    /** Whether Undo is under the page, for the tests. */
+    boolean undoShown() {
+        return undoBar != null && undoBar.getVisibility() == View.VISIBLE;
     }
 
     /**
@@ -366,7 +494,8 @@ public final class SettingsDialog extends DialogFragment {
             palette.paintBars(window);
         }
         if (backButton != null) paintBack(backButton, palette);
-        if (restart instanceof TextView) paintRestart((TextView) restart, palette);
+        if (restart instanceof TextView) paintRestart((TextView) restart);
+        if (undoBar != null) paintUndo(undoBar, palette);
         if (heading != null) heading.invalidate();
     }
 
@@ -472,6 +601,7 @@ public final class SettingsDialog extends DialogFragment {
     public void onDismiss(android.content.DialogInterface dialog) {
         super.onDismiss(dialog);
         GhostHeaderButton.settingsClosed();
+        SearchMapButton.settingsClosed();
     }
 
     @Override
@@ -762,6 +892,8 @@ public final class SettingsDialog extends DialogFragment {
         heading = null;
         backButton = null;
         restart = null;
+        undoTimer.removeCallbacks(undoExpires);
+        undoBar = null;
         backButton = null;
         super.onDestroyView();
     }
@@ -893,8 +1025,8 @@ public final class SettingsDialog extends DialogFragment {
                 getResources().getDisplayMetrics()));
     }
 
-    /** Whether the phone's language reads right to left, so the way back points right. */
+    /** Whether these screens read right to left (the picked language's way, or the phone's), so the way back points right. */
     private boolean rightToLeft() {
-        return getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        return L10n.rightToLeft(getContext());
     }
 }

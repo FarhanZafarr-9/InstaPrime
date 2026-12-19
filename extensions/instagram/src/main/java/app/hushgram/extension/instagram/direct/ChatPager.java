@@ -41,6 +41,8 @@ import java.util.Set;
 
 import app.hushgram.extension.instagram.download.FeedDownloadButton;
 import app.hushgram.extension.instagram.download.TextGrab;
+import app.hushgram.extension.instagram.misc.BackgroundWork;
+import app.hushgram.extension.instagram.misc.GlassMenu;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.instagram.settings.ScreenColors;
@@ -692,7 +694,7 @@ public final class ChatPager {
                 return true;
             }
         });
-        popup.show();
+        GlassMenu.pop(popup, pressed);
     }
 
     private static void act(Activity activity, View root, String name, int action) {
@@ -814,6 +816,7 @@ public final class ChatPager {
                             "Loading older messages. %1$d messages so far."));
                 }
                 if (more) {
+                    BackgroundWork.ran(BackgroundWork.OLDER_MESSAGES);
                     MAIN.postDelayed(this, TICK_MS);
                     return;
                 }

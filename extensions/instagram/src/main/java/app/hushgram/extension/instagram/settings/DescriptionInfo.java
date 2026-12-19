@@ -37,6 +37,21 @@ final class DescriptionInfo {
     private DescriptionInfo() {
     }
 
+    /** Upstream-compatible overload; our info button keys off the description alone. */
+    static void bind(View row, @Nullable CharSequence description, @Nullable String key) {
+        bind(row, description);
+    }
+
+    /** Upstream-compatible overload with the help-sheet text; keep our description and button. */
+    static void bind(View row, @Nullable CharSequence description, @Nullable CharSequence sheet, @Nullable String key) {
+        bind(row, description);
+    }
+
+    /** Upstream's pictured-row check is not used by our info buttons. */
+    static boolean pictured(Context context, @Nullable String key) {
+        return false;
+    }
+
     /** A separate trailing action; it never shares the title or switch's drawable. */
     static void bind(View row, @Nullable CharSequence description) {
         TextView title = row.findViewById(android.R.id.title);
@@ -107,6 +122,10 @@ final class DescriptionInfo {
                 : end.getBounds().width() + title.getCompoundDrawablePadding() + dp(title, 12);
         boolean rtl = title.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         return rtl ? x <= title.getPaddingLeft() + reach : x >= title.getWidth() - title.getPaddingRight() - reach;
+    }
+
+    static AlertDialog show(Context context, CharSequence title, CharSequence description, @Nullable String key) {
+        return show(context, title, description);
     }
 
     static AlertDialog show(Context context, CharSequence title, CharSequence description) {
@@ -195,6 +214,8 @@ final class DescriptionInfo {
         private final int dpSize;
         private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint letter = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        static int fill(ScreenColors colors) { return colors.card; }
 
         Mark(int color, int size) {
             dpSize = size;

@@ -52,7 +52,7 @@ public class SearchDatesSettingsTest {
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
         BaseSettings.SAFE_MODE.save(false);
-        Settings.SIGN_IN_NOTICE_HIDDEN.save(true);
+        HushgramPreferenceFragment.riskNoticeOffForTests = true;
     }
 
     @After public void close() throws Exception {
@@ -62,7 +62,7 @@ public class SearchDatesSettingsTest {
         reset();
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        Settings.SIGN_IN_NOTICE_HIDDEN.resetToDefault();
+        HushgramPreferenceFragment.riskNoticeOffForTests = false;
     }
 
     private static void reset() {
@@ -108,7 +108,7 @@ public class SearchDatesSettingsTest {
         for (int i = 0; i < keys.length; i++) keys[i] = explore.getPreference(i).getKey();
         List<String> order = Arrays.asList(keys);
         int at = order.indexOf(Settings.FILTER_SEARCH_BY_DATE.key);
-        assertEquals(order.toString(), Settings.HIDE_EXPLORE_TALL_REELS.key, keys[at - 1]);
+        assertEquals(order.toString(), Settings.HIDE_EXPLORE_WIDE_VIDEOS.key, keys[at - 1]);
         assertEquals(order.toString(), Settings.SEARCH_DATE_FROM.key, keys[at + 1]);
         assertEquals(order.toString(), Settings.SEARCH_DATE_TO.key, keys[at + 2]);
 

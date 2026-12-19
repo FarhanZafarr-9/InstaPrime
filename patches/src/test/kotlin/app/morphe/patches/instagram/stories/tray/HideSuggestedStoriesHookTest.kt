@@ -10,14 +10,22 @@ import app.morphe.PatchContexts
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patches.instagram.FixtureDex
 import app.morphe.patches.instagram.NeutralNativePath
+import app.morphe.patches.instagram.misc.extension.loadsString
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.ControlFlow
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableField
@@ -46,7 +54,7 @@ class HideSuggestedStoriesHookTest {
     /** Both hooks the patch writes are in the StoriesTray the bundle ships, public and static. */
     @Test
     fun theHooksAreInTheExtension() {
-        for (hook in listOf(HIDE_TRAY, FLOAT_TRAY, TRAY_FILTER, TRAY_REMAINING_FILTER, TRAY_LIVE_FILTER)) {
+        for (hook in listOf(HIDE_TRAY, FLOAT_TRAY, TRAY_FILTER, TRAY_REMAINING_FILTER, TRAY_LIVE_FILTER, VIEWER_NEXT_REEL, TRAY_CACHE_FILTER)) {
             val declared = ExtensionDex.classDef(hook.substringBefore("->")).methods
                 .filter { AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) }
                 .map { "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" }
@@ -346,6 +354,318 @@ class HideSuggestedStoriesHookTest {
         assertTrimmedAfterTheRead("${label} ${parse.site.type}", parser)
     }
 
+    /**
+     * On 457.0.0.55.73 the tray Instagram stores on the phone is read back in ReelResponseCache.A00,
+     * which casts what the store answers to a List both when it answers at once and when the read
+     * resumes after waiting. On every declared build that list goes through StoriesTray.stored()
+     * right after the cast, so a cold start that shows the stored tray, the one a paused start kept,
+     * loses what the switches take out (#991).
+     */
+    @Test
+    fun eachDeclaredBuildFiltersTheTrayStoredOnThePhone() {
+        val versions = AppCompatibilities.instagram().single().targets.mapNotNull { it.version }.toSet()
+        val checked = mutableSetOf<String>()
+        for (version in versions) {
+            for (bundle in Fixtures.files { it.extension == "apks" && it.name.contains("-$version-") }) {
+                val read = storedTrayFiltered(bundle, bundle.name)
+                if (version == "457.0.0.55.73") assertEquals("${bundle.name}: the read", "A00", read.site.name)
+                checked += version
+            }
+        }
+        assertEquals("a declared build has no fixture", versions, checked)
+    }
+
+    @Test
+    fun eachOtherBuildFiltersTheStoredTrayToo() {
+        for (base in Fixtures.otherBuilds()) storedTrayFiltered(base, base.parentFile.name)
+    }
+
+    /**
+     * A second run finds its own call and refuses, and a store whose entries the extension can't
+     * read an item from leaves the read as Instagram wrote it, with the patch going on without it.
+     */
+    @Test
+    fun aStoredTrayTheExtensionCantReadChangesNothing() {
+        val bundle = Fixtures.files { it.extension == "apks" && it.name.contains("-${Fixtures.VERSION}-") }.first()
+        val all = storedTrayClasses(bundle)
+        val twice = PatchContexts.of(all)
+        twice.filterStoredTray(twice.findTrayCacheRead())
+        val again = assertThrows(PatchException::class.java) { twice.findTrayCacheRead() }
+        assertTrue(again.message, again.message!!.contains("already calls $TRAY_CACHE_FILTER"))
+        assertNull(twice.findTrayCacheReadOrWarn())
+
+        val entries = storedEntryTypes(all.single { it.type == TRAY_CACHE })
+        assertEquals("the store's one kind of entry", 1, entries.size)
+        assertTrue("the entry is in the slice", all.any { it.type == entries.single() })
+        val cases = listOf(
+            all.filter { it.type !in entries } to "holds no $TRAY_ITEM fields",
+            all.filter { it.type != TRAY_CACHE } to "there's no $TRAY_CACHE",
+        )
+        for ((classes, expected) in cases) {
+            val context = PatchContexts.of(classes)
+            val before = classes.associate { c -> c.type to c.methods.sumOf { it.code().size } }
+            val failure = assertThrows(expected, PatchException::class.java) { context.findTrayCacheRead() }
+            assertTrue("$expected: ${failure.message}", failure.message!!.contains(expected))
+            assertNull(expected, context.findTrayCacheReadOrWarn())
+            val after = classes.associate { c -> c.type to context.classDefBy(c.type).methods.sumOf { it.code().size } }
+            assertEquals("$expected: something was written", before, after)
+        }
+    }
+
+    /**
+     * What scripts/injected-mutation-contracts.txt picks the stored tray's read by, the instance
+     * (List, continuation, int) method loading ReelResponseCache.get, is that one method's alone.
+     */
+    @Test
+    fun theContractRulePicksTheStoredTraysReadAlone() {
+        val bundle = Fixtures.files { it.extension == "apks" && it.name.contains("-${Fixtures.VERSION}-") }.first()
+        val holders = FixtureDex.withStringPools(bundle, FixtureDex.classesLoading(bundle, TRAY_CACHE_READ))
+        val context = PatchContexts.of(holders)
+        val loading = holders.flatMap { c ->
+            c.methods.filter { !AccessFlags.STATIC.isSet(it.accessFlags) && context.loadsString(it, TRAY_CACHE_READ) }
+                .map { "${c.type}->${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" }
+        }
+        assertEquals(1, loading.size)
+        val read = loading.single()
+        assertTrue(read, read.startsWith("$TRAY_CACHE->A00(Ljava/util/List;L") && read.endsWith(";I)Ljava/lang/Object;"))
+    }
+
+    /** The store, the class of its entries (built from a tray item and a time), any string pools they ask, and the extension. */
+    private fun storedTrayClasses(bundle: File): List<ClassDef> {
+        val cache = FixtureDex.classes(bundle, setOf(TRAY_CACHE)).values.single()
+        val entries = storedEntryTypes(cache)
+        assertTrue("${bundle.name}: $TRAY_CACHE makes no entry from a tray item and a time", entries.isNotEmpty())
+        val found = listOf(cache) + FixtureDex.classes(bundle, entries).values
+        return (FixtureDex.withStringPools(bundle, found) + ExtensionDex.classDef(STORIES_TRAY)).distinctBy { it.type }
+    }
+
+    /** The classes [cache] builds from a tray item and a time, the way the patch finds them. */
+    private fun storedEntryTypes(cache: ClassDef): Set<String> = cache.methods.flatMap { method ->
+        method.code().mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+            .filter { it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf(TRAY_ITEM, "J") }
+            .map { it.definingClass }
+    }.toSet()
+
+    /**
+     * Finds the stored tray's read in [bundle] and writes its hook: right after the one cast of what
+     * the store answered to a List, both ways in reach the cast, the list goes to the extension and
+     * comes back in the same register, only the cast leads into the call, and the rest is Instagram's.
+     */
+    private fun storedTrayFiltered(bundle: File, label: String): TrayCacheRead {
+        val classes = storedTrayClasses(bundle)
+        val context = PatchContexts.of(classes)
+        val read = context.findTrayCacheRead()
+        val what = "$label ${read.site.type}->${read.site.name}"
+        fun Method.isRead() = name == read.site.name && parameterTypes.map(CharSequence::toString) == read.site.parameters
+        val stock = classes.single { it.type == TRAY_CACHE }.methods.single { it.isRead() }
+        assertEquals("$what: a suspend read answering an Object", "Ljava/lang/Object;", stock.returnType)
+        val stockFlow = ControlFlow.of(stock)
+        val into = stock.code().indices.filter { read.cast in stockFlow.normal[it] }
+        assertTrue("$what: the store answering at once and the read resuming both reach the cast, found $into", into.size >= 2)
+
+        val original = NeutralNativePath(context.mutableClassDefBy(TRAY_CACHE).methods.single { it.isRead() })
+        context.filterStoredTray(read)
+        val patched = context.mutableClassDefBy(TRAY_CACHE).methods.single { it.isRead() }
+        val code = patched.code()
+        assertEquals("$what: hooks", listOf(read.cast + 1), code.indices.filter { code[it].reference() == TRAY_CACHE_FILTER })
+        assertEquals("$what: the cast", Opcode.CHECK_CAST, code[read.cast].opcode)
+        assertEquals("$what: the cast's register", read.register, (code[read.cast] as OneRegisterInstruction).registerA)
+        assertEquals("$what: the call", Opcode.INVOKE_STATIC_RANGE, code[read.cast + 1].opcode)
+        assertEquals("$what: the list handed over", read.register, (code[read.cast + 1] as RegisterRangeInstruction).startRegister)
+        assertEquals("$what: one register handed over", 1, (code[read.cast + 1] as RegisterRangeInstruction).registerCount)
+        assertEquals("$what: the answer", Opcode.MOVE_RESULT_OBJECT, code[read.cast + 2].opcode)
+        assertEquals("$what: the answer's register", read.register, (code[read.cast + 2] as OneRegisterInstruction).registerA)
+        val flow = ControlFlow.of(patched)
+        assertEquals("$what: ways into the call", listOf(read.cast), code.indices.filter { read.cast + 1 in flow.normal[it] })
+        original.assertPreserved(what, patched, setOf(read.cast + 1, read.cast + 2))
+        return read
+    }
+
+    /**
+     * On 457.0.0.55.73 the story viewer's next-page step is ReelViewerFragment.F6Z: it reads the next
+     * reel from its list (A2G's DFR) and, when that's missing or a suggested account's with no stories
+     * (01bQ.A0b's A1K), closes with next_reel_suggested_user_forward. The ask lands where both checks
+     * jump, and an index back goes on through Instagram's own step to that reel (#991).
+     */
+    @Test
+    fun theDeclaredBuildAsksBeforeTheViewerClosesOnAReelWithNoStories() {
+        val versions = AppCompatibilities.instagram().single().targets.mapNotNull { it.version }.toSet()
+        val checked = mutableSetOf<String>()
+        for (version in versions) {
+            for (bundle in Fixtures.files { it.extension == "apks" && it.name.contains("-$version-") }) {
+                val found = viewerStepHooked(bundle, bundle.name)
+                if (version == "457.0.0.55.73") {
+                    assertEquals(
+                        "${bundle.name}: the step, the list, its read, the reel's model and its check",
+                        listOf("$REEL_VIEWER->F6Z", "$REEL_VIEWER->A2G", "DFR", "A0b", "A1K"),
+                        listOf("${found.site.type}->${found.site.name}", "${found.list.definingClass}->${found.list.name}",
+                            found.reelAt.name, found.model.name, found.empty.name),
+                    )
+                }
+                checked += version
+            }
+        }
+        assertEquals("a declared build has no fixture", versions, checked)
+    }
+
+    @Test
+    fun eachOtherBuildAsksThereToo() {
+        for (base in Fixtures.otherBuilds()) viewerStepHooked(base, base.parentFile.name)
+    }
+
+    /** A second run finds its own call and refuses, and the patch goes on without it. */
+    @Test
+    fun aSecondViewerHookRefuses() {
+        val bundle = Fixtures.files { it.extension == "apks" && it.name.contains("-${Fixtures.VERSION}-") }.first()
+        val context = PatchContexts.of(viewerClasses(bundle))
+        context.hookViewerNextReel(context.findViewerNextReel())
+        val failure = assertThrows(PatchException::class.java) { context.findViewerNextReel() }
+        assertTrue(failure.message, failure.message!!.contains("already calls $VIEWER_NEXT_REEL"))
+        assertNull(context.findViewerNextReelOrWarn())
+    }
+
+    /** A build the step can't be read on, or an extension without the stubs, fails before anything is written. */
+    @Test
+    fun aViewerStepTheExtensionCantReachChangesNothing() {
+        val bundle = Fixtures.files { it.extension == "apks" && it.name.contains("-${Fixtures.VERSION}-") }.first()
+        val all = viewerClasses(bundle)
+        val found = PatchContexts.of(all).findViewerNextReel()
+        val cases = listOf(
+            all.filter { it.type != STORIES_TRAY } to "the extension has no $STORIES_TRAY",
+            all.filter { it.type != found.empty.definingClass } to "the extension can't reach",
+        )
+        for ((classes, expected) in cases) {
+            val context = PatchContexts.of(classes)
+            val before = classes.associate { c -> c.type to c.methods.sumOf { it.code().size } }
+            val failure = assertThrows(expected, PatchException::class.java) { context.findViewerNextReel() }
+            assertTrue("$expected: ${failure.message}", failure.message!!.contains(expected))
+            assertNull(expected, context.findViewerNextReelOrWarn())
+            val after = classes.associate { c -> c.type to context.classDefBy(c.type).methods.sumOf { it.code().size } }
+            assertEquals("$expected: something was written", before, after)
+        }
+    }
+
+    private fun viewerStepHooked(bundle: File, label: String): ViewerNextReel {
+        val classes = viewerClasses(bundle)
+        val context = PatchContexts.of(classes)
+        val found = context.findViewerNextReel()
+        val stock = classes.single { it.type == found.site.type }.methods.single {
+            it.name == found.site.name && it.parameterTypes.map(Any::toString) == found.site.parameters
+        }
+        val stockCode = stock.code()
+        val flow = ControlFlow.of(stock)
+        val at = found.close
+        val checks = listOf(found.advance - 5, found.advance - 1)
+
+        // Instagram's own: both checks of the next reel jump to the close, which logs the mark, and the step sits between.
+        for (check in checks) assertEquals("$label: the check at $check jumps to the close", at, flow.normal[check].first())
+        assertEquals("$label: the step reads the reel the checks read", found.reel, (stockCode[found.advance - 6] as OneRegisterInstruction).registerA)
+        val mark = stockCode.indexOfFirst { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == VIEWER_SUGGESTED_STOP }
+        if (mark >= 0) assertTrue("$label: the close logs $VIEWER_SUGGESTED_STOP", mark > at)
+
+        context.hookViewerNextReel(found)
+        val hooked = context.mutableClassDefBy(found.site.type).methods.single {
+            it.name == found.site.name && it.parameterTypes.map(Any::toString) == found.site.parameters
+        }
+        val code = hooked.code()
+        assertEquals("$label: ${found.site.name} asks once", 1, code.count { it.reference() == VIEWER_NEXT_REEL })
+        val ask = code[at] as FiveRegisterInstruction
+        assertEquals("$label: the ask is where the close was", VIEWER_NEXT_REEL, code[at].reference())
+        assertEquals("$label: with the viewer and the next index", listOf(found.viewer, found.next), listOf(ask.registerC, ask.registerD))
+        assertEquals("$label: two registers", 2, ask.registerCount)
+        assertEquals("$label: the answer", Opcode.MOVE_RESULT, code[at + 1].opcode)
+        assertEquals("$label: into the free register", found.scratch, (code[at + 1] as OneRegisterInstruction).registerA)
+        assertEquals("$label: -1 closes", Opcode.IF_LTZ, code[at + 2].opcode)
+        assertEquals("$label: the index taken", Opcode.MOVE, code[at + 3].opcode)
+        assertEquals("$label: as the next one", listOf(found.next, found.scratch),
+            (code[at + 3] as TwoRegisterInstruction).let { listOf(it.registerA, it.registerB) })
+        assertEquals("$label: the list read", "${found.list.definingClass}->${found.list.name}:${found.list.type}", code[at + 4].reference())
+        assertEquals("$label: off the viewer", found.viewer, (code[at + 4] as TwoRegisterInstruction).registerB)
+        assertEquals("$label: no list closes", Opcode.IF_EQZ, code[at + 5].opcode)
+        val read = code[at + 6] as FiveRegisterInstruction
+        assertEquals("$label: the reel read as Instagram reads it", code[found.advance - 7].reference(), code[at + 6].reference())
+        assertEquals("$label: at the index answered", listOf(found.scratch, found.next), listOf(read.registerC, read.registerD))
+        assertEquals("$label: into the reel's register", found.reel, (code[at + 7] as OneRegisterInstruction).registerA)
+        assertEquals("$label: a reel goes on", Opcode.IF_NEZ, code[at + 8].opcode)
+        assertEquals("$label: through Instagram's step", found.advance, (code[at + 8] as BuilderOffsetInstruction).target.location.index)
+        for (close in listOf(at + 2, at + 5)) {
+            assertEquals("$label: the branch at $close closes as before", at + 9, (code[close] as BuilderOffsetInstruction).target.location.index)
+        }
+        assertEquals("$label: where the close follows", Opcode.NOP, code[at + 9].opcode)
+        for (check in checks) {
+            assertEquals("$label: the check at $check lands on the ask", at, (code[check] as BuilderOffsetInstruction).target.location.index)
+        }
+        assertTrue("$label: registers in reach", maxOf(found.viewer, found.next, found.reel, found.scratch) <= 15)
+
+        // Everything else is Instagram's, in its order, and every other branch lands where it did.
+        val injected = (at until at + 10).toSet()
+        assertEquals("$label: ${found.site.name} keeps its code",
+            stockCode.filter { it.opcode != Opcode.NOP }.map { it.kind() },
+            code.filterIndexed { index, _ -> index !in injected }.filter { it.opcode != Opcode.NOP }.map { it.kind() })
+        fun toStock(index: Int) = when {
+            index < at -> index
+            index < at + 10 -> at
+            else -> index - 10
+        }
+        for ((index, instruction) in code.withIndex()) {
+            if (index in injected || instruction !is BuilderOffsetInstruction || instruction.opcode in TABLES) continue
+            assertEquals("$label: the branch at $index", flow.normal[toStock(index)].first(), toStock(instruction.target.location.index))
+        }
+
+        // The stubs read the same list, reel model and check.
+        val tray = context.mutableClassDefBy(STORIES_TRAY).methods
+        val count = tray.single { it.name == "viewerReelCount" }.code()
+        assertEquals("$label: viewerReelCount takes only the viewer", found.list.definingClass, (count.first() as ReferenceInstruction).reference.toString())
+        assertTrue("$label: and reads its list", count.any { it.reference() == "${found.list.definingClass}->${found.list.name}:${found.list.type}" })
+        assertEquals("$label: and counts it", listOf("${found.count.definingClass}->${found.count.name}()I"),
+            count.filter { it.opcode == Opcode.INVOKE_INTERFACE || it.opcode == Opcode.INVOKE_VIRTUAL }.map { it.reference() })
+        val reelAt = tray.single { it.name == "viewerReelAt" }.code()
+        assertEquals("$label: viewerReelAt reads the reel as Instagram does", listOf(code[found.advance - 7].reference()),
+            reelAt.filter { it.opcode == Opcode.INVOKE_INTERFACE || it.opcode == Opcode.INVOKE_VIRTUAL }.map { it.reference() })
+        assertEquals("$label: and answers it", Opcode.RETURN_OBJECT, reelAt[reelAt.indexOfFirst { it.opcode == Opcode.MOVE_RESULT_OBJECT } + 1].opcode)
+        val empty = tray.single { it.name == "emptySuggestedReel" }.code()
+        assertEquals("$label: emptySuggestedReel takes only a reel", found.model.definingClass, (empty.first() as ReferenceInstruction).reference.toString())
+        assertTrue("$label: reads its model", empty.any { it.reference() == "${found.model.definingClass}->${found.model.name}:${found.model.type}" })
+        assertEquals("$label: and asks it", listOf(code[found.advance - 3].reference()),
+            empty.filter { it.opcode == Opcode.INVOKE_INTERFACE || it.opcode == Opcode.INVOKE_VIRTUAL }.map { it.reference() })
+        return found
+    }
+
+    /**
+     * The classes loading [VIEWER_SUGGESTED_STOP] with their string pools, every class their
+     * (boolean) methods name, so the patch can check what the extension reaches, and StoriesTray.
+     */
+    private fun viewerClasses(bundle: File): List<ClassDef> {
+        val holders = FixtureDex.classesLoading(bundle, VIEWER_SUGGESTED_STOP)
+        val named = holders.flatMap { it.methods }.filter { it.parameterTypes.map(Any::toString) == listOf("Z") }.flatMap { it.code() }
+            .flatMap { instruction ->
+                when (val reference = (instruction as? ReferenceInstruction)?.reference) {
+                    is FieldReference -> listOf(reference.definingClass, reference.type)
+                    is MethodReference -> listOf(reference.definingClass, reference.returnType)
+                    else -> emptyList()
+                }
+            }.filter { it.startsWith("L") }.toSet()
+        val models = FixtureDex.classes(bundle, named)
+        return (FixtureDex.withStringPools(bundle, (holders + models.values).distinctBy { it.type }) +
+            ExtensionDex.classDef(STORIES_TRAY)).distinctBy { it.type }
+    }
+
+    private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+
+    /** An instruction's opcode, with a goto dexlib2 widened past an insert read as the goto it was. */
+    private fun Instruction.kind(): Opcode = when (opcode) {
+        Opcode.GOTO_16, Opcode.GOTO_32 -> Opcode.GOTO
+        else -> opcode
+    }
+
+    private fun Instruction.reference(): String? = (this as? ReferenceInstruction)?.reference?.let {
+        when (it) {
+            is MethodReference -> "${it.definingClass}->${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}"
+            is FieldReference -> "${it.definingClass}->${it.name}:${it.type}"
+            else -> it.toString()
+        }
+    }
+
     private fun Method.holds(string: String): Boolean = implementation?.instructions?.any {
         ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == string
     } == true
@@ -406,6 +726,8 @@ class HideSuggestedStoriesHookTest {
         const val JSON = "Lfixture/Json;"
         const val USER = "Lcom/instagram/user/model/User;"
         const val STORIES_TRAY = "Lapp/hushgram/extension/instagram/stories/StoriesTray;"
+        const val REEL_VIEWER = "Linstagram/features/stories/fragment/ReelViewerFragment;"
+        val TABLES = setOf(Opcode.PACKED_SWITCH, Opcode.SPARSE_SWITCH, Opcode.FILL_ARRAY_DATA)
 
         val INSTANCE = AccessFlags.PUBLIC.value or AccessFlags.FINAL.value
 

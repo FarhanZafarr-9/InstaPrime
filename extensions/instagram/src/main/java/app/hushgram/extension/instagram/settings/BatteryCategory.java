@@ -36,11 +36,21 @@ final class BatteryCategory {
                     L10n.t("About every half hour, Instagram wakes your phone to download your feed ahead of time. "
                             + "This stops that. The feed loads when you open the app instead, and messages and "
                             + "notifications still arrive.")));
+            battery.addPreference(toggle(context, Settings.STOP_GALLERY_SCAN, L10n.t("Stop background photo scans"),
+                    L10n.t("About 10 minutes after you leave Instagram, it scans the photos on your phone for its "
+                            + "camera roll suggestions. This stops that. Picking photos to post works as before.")));
+            battery.addPreference(toggle(context, Settings.STOP_LEAVE_PREFETCH, L10n.t("Stop feed downloads after you leave"),
+                    L10n.t("Each time you leave Instagram, it queues a job that downloads your feed before you come "
+                            + "back. This stops that. The feed loads when you open the app instead.")));
             battery.addPreference(toggle(context, Settings.ANSWER_ACCOUNT_CHECKS, L10n.t("Let Instagram close after account checks"),
                     L10n.t("When your phone checks its accounts, as it does at startup and when an account changes, "
                             + "Instagram never answers. Android then keeps it running for up to 15 minutes, even after "
                             + "you swipe it away. This answers right away so Instagram can close. Your login is "
                             + "unaffected.")));
+            battery.addPreference(toggle(context, Settings.STOP_BACKGROUND_HELPERS, L10n.t("Stop Instagram's background helpers"),
+                    L10n.t("Turns off two helpers Instagram uses to keep running after you leave it. Android can then "
+                            + "close it sooner. Instagram may open a little slower after a while away, and "
+                            + "notifications still arrive.")));
         }
     }
 }

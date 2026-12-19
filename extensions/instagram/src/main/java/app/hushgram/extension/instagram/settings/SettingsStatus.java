@@ -125,6 +125,10 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean sharedPostLook() {
+        return false;
+    }
+
     public static boolean storyUploadQuality() {
         return false;
     }
@@ -220,7 +224,16 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Rewritten by Show all recent searches when Search's Recent row of story circles was found too. */
+    public static boolean searchRecentStories() {
+        return false;
+    }
+
     public static boolean exploreMenu() {
+        return false;
+    }
+
+    public static boolean searchMap() {
         return false;
     }
 
@@ -283,6 +296,16 @@ public final class SettingsStatus {
 
     /** Rewritten by the Speed button on stories patch. */
     public static boolean storySpeed() {
+        return false;
+    }
+
+    /** Hold for 2x on video stories, the Speed button on stories patch's hold hooks, which a build can lack (#967). */
+    public static boolean storyHoldSpeed() {
+        return false;
+    }
+
+    /** Slide to change the hold speed, the Keep the reel speed patch's slide hooks, which a build can lack (#990). */
+    public static boolean reelHoldSlide() {
         return false;
     }
 
@@ -525,6 +548,11 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Rewritten by the Save chat photos and videos patch. */
+    public static boolean dmMediaSave() {
+        return false;
+    }
+
     public static boolean hideComments() {
         return false;
     }
@@ -678,6 +706,16 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Hide stories you've muted, Hide suggested stories' reader of the reel's muted flag, which a build can lack (#977). */
+    public static boolean trayMuted() {
+        return false;
+    }
+
+    /** Hide stories from business and creator accounts, Hide suggested stories' reader of the owner's account type, which a build can lack (#940). */
+    public static boolean trayPages() {
+        return false;
+    }
+
     public static boolean reelDeclutter() {
         return false;
     }
@@ -813,6 +851,10 @@ public final class SettingsStatus {
     }
 
     public static boolean reelScrolling() {
+        return false;
+    }
+
+    public static boolean savedReelsSwipe() {
         return false;
     }
 

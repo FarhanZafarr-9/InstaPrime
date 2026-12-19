@@ -61,7 +61,7 @@ public class SettingsCardsTest {
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
         BaseSettings.SAFE_MODE.save(false);
-        Settings.SIGN_IN_NOTICE_HIDDEN.save(true);
+        HushgramPreferenceFragment.riskNoticeOffForTests = true;
         // The classic charcoal cards and category lines; BlackSettingsPageTest covers the black ones.
         Settings.SETTINGS_BLACK_LOOK.save(false);
         Settings.SHOW_ENABLE_ALL.save(true);

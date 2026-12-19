@@ -285,7 +285,7 @@ final class SettingsNavigation {
                     keys(Settings.DESCRIPTIONS_BEHIND_INFO.key, Settings.SHOW_ENABLE_ALL.key, Settings.SEARCH_CURRENT_SECTION.key));
         } else if (icon.equals(SettingsIcons.FEED) && id.endsWith("::appearance")) {
             bands(node, keys(Settings.FULL_RESOLUTION_PHOTOS.key, Settings.ASK_FOR_LARGER_PHOTOS.key, Settings.FULL_SIZE_COVERS.key),
-                    keys(Settings.HIDE_FEED_HEADER_LINE.key, Settings.KEEP_FEED_HEADER_PLACE.key, Settings.HOME_REELS_BELOW_NAME.key),
+                    keys(Settings.HIDE_FEED_HEADER_LINE.key, Settings.FEED_HEADER_LINE_HIDDEN.key, Settings.HOME_REELS_BELOW_NAME.key),
                     keys(Settings.SHOW_POST_TIME.key, Settings.SHOW_HIDDEN_LIKE_COUNTS.key, Settings.HIDE_CAPTIONS.key,
                             Settings.SKIP_COLLECTIONS_TRAY.key, Settings.HIDE_ACTIVITY_BUBBLES.key),
                     keys(Settings.FULL_SCREEN_HOME.key, Settings.KEEP_HOME_TOP_BAR.key, Settings.SEE_THROUGH_HOME_TOP_BAR.key));

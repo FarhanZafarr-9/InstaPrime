@@ -39,8 +39,8 @@ import app.hushgram.extension.shared.settings.HushgramPause;
  * to the tab no longer cutting it off at its old size. The tab's touch area
  * and the badges beside the icon stay as Instagram made them. Instagram animates an icon's size when
  * it's pressed, so an icon caught at a size that is neither Instagram's nor the one given here is left
- * to finish, and gets its size again once it's back. Instagram's size, a pause, or anything thrown puts
- * every icon back as it was.
+ * to finish, and gets its size again once it's back. Instagram's size puts every icon back as it was,
+ * a stretched Reels picture aside (see below), and a pause or anything thrown puts back all of them.
  *
  * <p>An icon that shows a picture of its own is drawn bigger through its picture, not the whole view
  * (#826): most of Instagram's icons are vector drawings, which Android draws into a bitmap at the size
@@ -48,11 +48,18 @@ import app.hushgram.extension.shared.settings.HushgramPause;
  * through the image's own matrix, the drawing is made at the bigger size and stays sharp. The view
  * itself, which Instagram's press animation scales, keeps its size. The Reels icon is a small bitmap
  * instead, which goes soft drawn any bigger, so while it's drawn at another size {@link SharpReelsIcon}
- * draws the same shape as a path. The Profile picture, a photo, is still drawn bigger as a whole.
+ * draws the same shape as a path. It does at Instagram's size too when the app only has that bitmap for
+ * a lower density than the screen's (#863), since Android stretches it up there. The Profile picture,
+ * a photo, is still drawn bigger as a whole.
  *
  * <p>Full-size Reels icon draws the Reels tab's icon {@link #REELS_BOOST} times bigger on top of that
  * (#793): its glyph is narrower than the ones beside it, so at the same size it looks smaller. The tab
  * is told by its own name, wherever Tab order put it.
+ *
+ * <p>Under the glass tab bar each icon is held to the height of the capsule round the open tab
+ * ({@link GlassTabBar#iconRoom}, #987), so a bigger size, the full-size Reels icon or a slim pill never
+ * draws one past it. An icon Instagram itself draws taller than that is drawn smaller; one that fits keeps
+ * Instagram's size.
  */
 public final class TabIcons {
     /** Instagram's tab bar, whose children are the tabs. */
@@ -155,6 +162,25 @@ public final class TabIcons {
      * times that. Answers whether one changed.
      */
     static boolean size(ViewGroup bar, int iconId, int avatarId, int reelsTabId, float wanted, float reels) {
+        return size(bar, iconId, avatarId, reelsTabId, wanted, reels, false);
+    }
+
+    /**
+     * As above, and with [soft] the Reels picture is drawn as a path at any size, Instagram's included,
+     * since the app's picture is stretched up on this screen (#863).
+     */
+    static boolean size(ViewGroup bar, int iconId, int avatarId, int reelsTabId, float wanted, float reels,
+                        boolean soft) {
+        return size(bar, iconId, avatarId, reelsTabId, wanted, reels, soft, 0);
+    }
+
+    /**
+     * As above, and with [room] above 0 no icon is drawn taller than [room], at Instagram's own size too: the
+     * capsule round the open tab on a glass pill, which a bigger size, the full-size Reels icon or a slim pill
+     * left the icons running past (#987).
+     */
+    static boolean size(ViewGroup bar, int iconId, int avatarId, int reelsTabId, float wanted, float reels,
+                        boolean soft, int room) {
         boolean changed = false;
         int count = Math.min(bar.getChildCount(), MAX_TABS);
         for (int i = 0; i < count; i++) {
@@ -162,18 +188,38 @@ public final class TabIcons {
             View icon = iconOf(tab, iconId, avatarId);
             if (icon == null) continue;
             float scale = reelsTabId != 0 && tab.getId() == reelsTabId ? wanted * reels : wanted;
-            if (iconId != 0 && icon.getId() == iconId && icon instanceof ImageView && hasPicture((ImageView) icon)) {
+            boolean drawn = iconId != 0 && icon.getId() == iconId && icon instanceof ImageView && hasPicture((ImageView) icon);
+            if (room > 0) scale = fit(scale, drawn ? pictureHeight((ImageView) icon) : icon.getHeight(), room);
+            if (drawn) {
                 // Any size given to the whole view before goes first, so the two never stack.
                 changed |= scale(icon, 1f);
-                changed |= sharpen((ImageView) icon, scale != 1f);
+                changed |= sharpen((ImageView) icon, scale != 1f || soft);
                 changed |= picture((ImageView) icon, scale);
             } else {
                 if (icon instanceof ImageView) changed |= picture((ImageView) icon, 1f);
                 changed |= scale(icon, scale);
             }
-            if (scale != 1f) changed |= unclip(icon, tab);
+            if (scale > 1f) changed |= unclip(icon, tab);
         }
         return changed;
+    }
+
+    /** [scale], held down so an icon [tall] at Instagram's size is drawn no taller than [room]. */
+    static float fit(float scale, float tall, int room) {
+        if (tall <= 0f || room <= 0 || tall * scale <= room) return scale;
+        return room / tall;
+    }
+
+    /** How tall [icon]'s picture is drawn as Instagram placed it, before any size given here. */
+    private static float pictureHeight(ImageView icon) {
+        Placed placed = pictured.get(icon);
+        boolean ours = placed != null && placed.stillOurs(icon);
+        Matrix placing = ours ? placement(icon, placed.type, placed.matrix)
+                : placement(icon, icon.getScaleType(), icon.getImageMatrix());
+        Drawable picture = icon.getDrawable();
+        RectF shown = new RectF(0, 0, picture.getIntrinsicWidth(), picture.getIntrinsicHeight());
+        placing.mapRect(shown);
+        return shown.height();
     }
 
     /**
@@ -249,6 +295,7 @@ public final class TabIcons {
      * it changed.
      */
     private static boolean sharpen(ImageView icon, boolean bigger) {
+        // [bigger] also covers a picture stretched up at Instagram's own size.
         Drawable shown = icon.getDrawable();
         if (shown instanceof SharpReelsIcon) {
             if (bigger) return false;
@@ -437,9 +484,11 @@ public final class TabIcons {
     private static boolean apply(Activity owner, Session session, boolean laidOut) {
         float wanted = wantedScale();
         float reels = reelsScale();
-        if (wanted == 1f && reels == 1f) {
-            return (!sized.isEmpty() || !unclipped.isEmpty() || !pictured.isEmpty() || !sharpened.isEmpty()) && putBack();
-        }
+        boolean soft = softReels(owner);
+        boolean plain = wanted == 1f && reels == 1f && !soft;
+        // Under a glass pill each icon is also kept inside the capsule round the open tab, at Instagram's size too (#987).
+        boolean fit = !HushgramPause.isPaused() && GlassTabBar.anyGlass();
+        if (plain && !fit) return putBackAny();
         View bar = session.bar == null ? null : session.bar.get();
         if (laidOut || bar == null || !bar.isAttachedToWindow()) {
             int barId = id(owner, TAB_BAR);
@@ -451,9 +500,22 @@ public final class TabIcons {
             session.bar = bar == null ? null : new WeakReference<>(bar);
         }
         if (!(bar instanceof ViewGroup) || !bar.isShown()) return false;
+        int room = fit ? GlassTabBar.iconRoom(bar) : 0;
+        if (plain && room <= 0) return putBackAny();
         int reelsTab = reels == 1f ? 0 : id(owner, REELS_TAB);
         if (reels != 1f && reelsTab == 0) HookStatus.missingViewId(FamilyNames.REELS_TAB, REELS_TAB);
-        return size((ViewGroup) bar, id(owner, ICON), id(owner, AVATAR), reelsTab, wanted, reels);
+        return size((ViewGroup) bar, id(owner, ICON), id(owner, AVATAR), reelsTab, wanted, reels, soft, room);
+    }
+
+    /** {@link #putBack()}, when any icon was sized here. */
+    private static boolean putBackAny() {
+        return (!sized.isEmpty() || !unclipped.isEmpty() || !pictured.isEmpty() || !sharpened.isEmpty()) && putBack();
+    }
+
+    /** Whether the Reels pictures are stretched up on [owner]'s screen: false while the settings aren't read or while paused. */
+    private static boolean softReels(Activity owner) {
+        if (!Utils.settingsReady() || HushgramPause.isPaused()) return false;
+        return SharpReelsIcon.upscaled(owner.getResources(), Utils.resourcePackage(owner));
     }
 
     private static int id(Activity activity, String name) {

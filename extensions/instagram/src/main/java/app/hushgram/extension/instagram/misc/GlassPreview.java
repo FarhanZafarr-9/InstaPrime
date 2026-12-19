@@ -35,6 +35,9 @@ public final class GlassPreview extends View {
     public static final int BLUR = 0;
     public static final int TINT = 1;
     public static final int BEND = 2;
+    /** Height constants kept for the upstream 0.0.24 callers and tests. */
+    public static final int STAGE_DP = 72;
+    public static final int PILL_DP = 56;
 
     private static final int[] SCENE = {0xff3b82f6, 0xffa855f7, 0xfff97316, 0xff22c55e};
 

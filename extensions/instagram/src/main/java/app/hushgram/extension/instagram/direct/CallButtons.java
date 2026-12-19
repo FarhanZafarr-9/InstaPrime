@@ -40,6 +40,9 @@ import app.hushgram.extension.shared.settings.HushgramPause;
  * header model is made, and with Hide the back button in chats on a {@code BACK} one answers null
  * (#688). Any other left button, Cancel included, stays.
  *
+ * <p>With buttons picked for the chat menu (#966), a call or Blend button of a picked kind goes GONE the
+ * same way and waits in the bar for the menu to tap it ({@link HeaderMenu}). Its own hide switch wins.
+ *
  * <p>A view hidden here is remembered, weakly, so that the next bind with the switch off (or HushGram
  * paused) gives it back as Instagram had it: visible. A kind Instagram adds later that isn't named
  * here is never touched.
@@ -102,12 +105,22 @@ public final class CallButtons {
             boolean hide = kind != null && Utils.settingsReady() && !HushgramPause.isPaused() &&
                     (hideCall(kind) ||
                             (("BLEND".equals(kind) || "BLEND_ADD".equals(kind)) && (Settings.HIDE_BLEND_BUTTON.get() || Settings.HIDE_CHAT_BLEND.get())));
-            if (hide) {
+            // A button its own switch hides stays hidden; one picked for the chat menu waits there (#966).
+            String action = hide ? null : HeaderMenu.actionOf(kind);
+            boolean toMenu = action != null && HeaderMenu.place(HeaderMenu.picked(), action) >= 0;
+            if (hide || toMenu) {
                 view.setVisibility(View.GONE);
                 hidden.put(view, Boolean.TRUE);
-                HookStatus.counted(FamilyNames.ASK_BEFORE_CALL, CALL_KINDS.contains(kind) ? HIDDEN : BLEND_HIDDEN);
-            } else if (hidden.remove(view) != null) {
-                view.setVisibility(View.VISIBLE);
+                if (toMenu) {
+                    HeaderMenu.putInMenu(view, action);
+                    HookStatus.counted(FamilyNames.ASK_BEFORE_CALL, HeaderMenu.MOVED);
+                } else {
+                    HeaderMenu.takeOut(view);
+                    HookStatus.counted(FamilyNames.ASK_BEFORE_CALL, CALL_KINDS.contains(kind) ? HIDDEN : BLEND_HIDDEN);
+                }
+            } else {
+                HeaderMenu.takeOut(view);
+                if (hidden.remove(view) != null) view.setVisibility(View.VISIBLE);
             }
         } catch (Throwable failure) {
             HookStatus.threw(FamilyNames.ASK_BEFORE_CALL, "call buttons", failure);

@@ -29,6 +29,7 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
 import app.hushgram.extension.shared.settings.BaseSettings;
 import app.hushgram.extension.shared.settings.HushgramPause;
 import app.hushgram.extension.shared.settings.PauseForTests;
+import app.hushgram.extension.shared.settings.preference.LogBufferManager;
 
 /** What the feed video start hook answers: off, paused and not ready are Instagram's own, the phone's ringer and volume count, and each controller gets one turn. */
 @RunWith(RobolectricTestRunner.class)
@@ -121,7 +122,64 @@ public class FeedSoundTest {
         assertTrue(report, report.contains(FeedSound.RESET + " 1"));
     }
 
-    /** A reset with the switch off or paused still forgets the turns, and never throws. */
+    /**
+     * Another app taking the sound for good reaches Instagram's feed as an audio focus loss, and its listener mutes
+     * the playing video and stores off as the account's state, the off a speaker tap stores (#820). Every video after
+     * it started muted. Stored from inside the focus change, that off gives the feed its turn back; the same off from a
+     * tap, and an on from a focus change, leave the turn used.
+     */
+    @Test
+    public void anOffStoredWhenAnotherAppTakesTheSoundGivesTheTurnBack() {
+        Settings.START_FEED_VIDEOS_WITH_SOUND.save(true);
+        Object home = new Object();
+        assertEquals("first video", 1, FeedSound.startWithSound(home));
+        new FeedListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+        assertEquals("an on from a focus change keeps the turn used", 0, FeedSound.startWithSound(home));
+        FeedSound.audioStateChanging(Boolean.FALSE);
+        assertEquals("a tap's off keeps the turn used", 0, FeedSound.startWithSound(home));
+
+        new FeedListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS);
+        assertEquals("the next video after another app took the sound", 1, FeedSound.startWithSound(home));
+        assertEquals("and then one turn again", 0, FeedSound.startWithSound(home));
+        String report = report();
+        assertTrue(report, report.contains(FeedSound.FOCUS_LOST + " 1"));
+        assertTrue(report, report.contains(FeedSound.STARTED + " 2"));
+        assertFalse(report, report.contains(FeedSound.RESET));
+    }
+
+    /** An audio focus listener as 457's feed has it, where a loss for good stores off; here a gain stores on, which 457's doesn't. */
+    private static final class FeedListener implements AudioManager.OnAudioFocusChangeListener {
+        @Override
+        public void onAudioFocusChange(int change) {
+            FeedSound.audioStateChanging(change == AudioManager.AUDIOFOCUS_LOSS ? Boolean.FALSE : Boolean.TRUE);
+        }
+    }
+
+    /**
+     * #991: paused, no feed takes a turn, so Instagram's resets and another app's focus loss are left
+     * alone, not counted and not logged.
+     */
+    @Test
+    public void pausedInstagramsSoundResetsAreLeftAloneSilently() {
+        Settings.START_FEED_VIDEOS_WITH_SOUND.save(true);
+        BaseSettings.DEBUG.save(true);
+        LogBufferManager.clearLogBuffer();
+        BaseSettings.PAUSED.save(true);
+        PauseForTests.pause(HushgramPause.Reason.SWITCH);
+        try {
+            FeedSound.audioStateChanging(null);
+            new FeedListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS);
+        } finally {
+            BaseSettings.DEBUG.resetToDefault();
+        }
+        String report = report();
+        assertFalse(report, report.contains(FeedSound.RESET));
+        assertFalse(report, report.contains(FeedSound.FOCUS_LOST));
+        String log = LogBufferManager.buildExportText();
+        assertFalse(log, log.contains("Feed video"));
+    }
+
+    /** A reset with the switch off still forgets the turns, and never throws. */
     @Test
     public void aResetWhileOffStillForgetsTheTurns() {
         Settings.START_FEED_VIDEOS_WITH_SOUND.save(true);
