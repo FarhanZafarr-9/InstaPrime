@@ -22,7 +22,8 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
 /**
  * Keep the reel above other sheets (#939): the Likes and plays sheet, the Share sheet and the More
  * menu of a reel open part way up, the way its comments do, with the reel shrunk into the room
- * above them and still playing.
+ * above them, still playing above Likes and plays and Share. Under the More menu Instagram still
+ * pauses it on 457 (phone pass, 2026-12-06): see {@link #moreSheetTop}.
  *
  * <p>Instagram 457 opens a reel's comments in its own media-pinned mode. The comments sheet's builder
  * is told the clips viewer's sheet listener, which shrinks the reel into the room above the sheet as
@@ -40,8 +41,11 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  *   <li>The More menu, the reel's "..." button, its long press and its reduced menu: the viewer's More
  *   helper keeps the buttons, and the patch hands this class the menu, the context and the helper
  *   right before the helper shows the menu ({@link #moreOpening}). The menu's builder is also set to
- *   a half sheet no taller than the comments, so a long menu's rows scroll inside it, and the menu's
- *   sheet listener, which pauses the reel when a sheet's top passes a fifth of the screen, hands this
+ *   a half sheet sized by the screen that can still be dragged up to all of it ({@link #MORE_MAX}):
+ *   the menu's rows don't scroll inside a sheet stopped part way, so a cap at the comments' height
+ *   left a long menu's last rows out of reach (#1060). Once its rows are laid out, the menu moves its
+ *   sheet up to fit them, and the patch hands this class each share it moves to ({@link #moreGrowing}),
+ *   which keeps it at {@link #HEIGHT}. The menu's sheet listener, which pauses the reel when a sheet's top passes a fifth of the screen, hands this
  *   class the sheet's top first ({@link #moreSheetTop}), so the reel keeps playing above the menu.</li>
  *   <li>Share: the Reels share opener keeps the buttons. It opens the sheet one of two ways, chosen
  *   by one check: as a bottom sheet of its own, the way Likes and plays opens, or pushed onto the
@@ -56,6 +60,12 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
 public final class ReelAboveSheets {
     /** How far up the sheets open, as a share of the screen: what Instagram opens a reel's comments to. */
     static final float HEIGHT = 0.6f;
+
+    /**
+     * The highest share of the screen the More menu's half sheet can be dragged to: all of it. Its rows
+     * don't scroll inside the sheet, so a lower cap hid a long menu's last rows (#1060).
+     */
+    static final float MORE_MAX = 1.0f;
 
     /** How long after the viewer hides its buttons a sheet's build is that viewer's, in ms. */
     static final long CHROME_MS = 1_000L;
@@ -209,6 +219,10 @@ public final class ReelAboveSheets {
     @Nullable
     private static WeakReference<Object> pinnedMore;
 
+    /** The More menu that opened under the reel last, while it's the latest menu shown. */
+    @Nullable
+    private static WeakReference<Object> pinnedMenu;
+
     private ReelAboveSheets() {
     }
 
@@ -321,19 +335,21 @@ public final class ReelAboveSheets {
 
     /**
      * The hook, right before the clips viewer's More [helper] shows the More [menu] in the
-     * [context]. The menu opens under the reel, no taller than the comments. Never throws.
+     * [context]. The menu opens under the reel and can be dragged up to the whole screen. Never throws.
      */
     public static void moreOpening(@Nullable Object menu, @Nullable Object context, @Nullable Object helper) {
         try {
             HookStatus.invoked(FAMILY);
             pinnedMore = null;
+            pinnedMenu = null;
             if (menu == null || helper == null || !on()) return;
             Pins pins = access;
             Object chrome = pins.moreChrome(helper);
             Object builder = chrome == null ? null : pins.moreBuilder(menu);
             if (builder != null && pin(pins, builder, activityOf(context), chrome)) {
-                pins.cap(builder, HEIGHT);
+                pins.cap(builder, MORE_MAX);
                 pinnedMore = new WeakReference<>(helper);
+                pinnedMenu = new WeakReference<>(menu);
                 HookStatus.bound(FAMILY, "more menu");
                 HookStatus.counted(FAMILY, MORE);
                 Logger.printDebug(() -> "Reel above sheets: the more menu opens under the reel");
@@ -348,6 +364,12 @@ public final class ReelAboveSheets {
      * pauses the [helper]'s reel while a sheet's top is in the top fifth of the screen and plays it
      * otherwise. The [top] as Instagram has it, or one past any screen while the switch is on and the
      * helper's latest menu opened under the reel, so the reel keeps playing above it. Never throws.
+     *
+     * <p>On 457 the listener reaches this check only when it was built with a menu model
+     * ({@code 0Qcp.A03} set, plus two state checks on the helper); the "..." button's plain menu is
+     * built without one, so it never asks and the reel still pauses under it. What pauses it there
+     * wasn't found: the long press pauses through {@code 0Ckr.A0B}, and the helper's pre-show call
+     * ({@code 0Beq.A01}) only cancels pending work (#939).
      */
     public static int moreSheetTop(@Nullable Object helper, int top) {
         try {
@@ -358,6 +380,25 @@ public final class ReelAboveSheets {
         } catch (Throwable failure) {
             HookStatus.threw(FAMILY, "more menu playback", failure);
             return top;
+        }
+    }
+
+    /**
+     * The hook, on the share of the screen the More [menu] moves its sheet to after it shows: once its
+     * rows are laid out, to fit them, and back to that height after its rows are swapped and put back.
+     * The [share] as Instagram has it, or {@link #HEIGHT} at most while the switch is on and the menu
+     * is the latest one opened under the reel, so a long menu stays part way up instead of covering
+     * the reel. A drag still takes it up to {@link #MORE_MAX} (#1060). Never throws.
+     */
+    public static double moreGrowing(@Nullable Object menu, double share) {
+        try {
+            HookStatus.invoked(FAMILY);
+            if (menu == null || share <= HEIGHT || !on()) return share;
+            WeakReference<Object> last = pinnedMenu;
+            return last != null && last.get() == menu ? HEIGHT : share;
+        } catch (Throwable failure) {
+            HookStatus.threw(FAMILY, "more menu height", failure);
+            return share;
         }
     }
 
@@ -469,12 +510,13 @@ public final class ReelAboveSheets {
         return Utils.settingsReady() && Settings.REEL_ABOVE_SHEETS.get();
     }
 
-    /** For tests: forgets the hidden buttons, the share opener and the pinned More helper, and puts the patch's stubs back. */
+    /** For tests: forgets the hidden buttons, the share opener and the pinned More helper and menu, and puts the patch's stubs back. */
     static void forget() {
         hidden = null;
         hiddenAt = 0;
         sharing = null;
         pinnedMore = null;
+        pinnedMenu = null;
         access = PATCHED;
     }
 }

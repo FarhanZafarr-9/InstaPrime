@@ -14,6 +14,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Looper;
 import android.view.View;
@@ -21,6 +22,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,9 +43,11 @@ import org.robolectric.util.ReflectionHelpers;
 import app.hushgram.extension.instagram.misc.GlassTabBar;
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.shared.SettingsContextRule;
+import app.hushgram.extension.shared.diagnostics.HookStatus;
 import app.hushgram.extension.shared.settings.BaseSettings;
 import app.hushgram.extension.shared.settings.HushgramPause;
 import app.hushgram.extension.shared.settings.PauseForTests;
+import instagram.features.clips.viewer.actionbar.ClipsViewerActionBar;
 
 /** Full screen Reels and Home: the bars hide on the screens the switches name and come back when they're left. */
 @RunWith(RobolectricTestRunner.class)
@@ -54,7 +58,7 @@ public class FullScreenBarsTest {
 
     private static final int VIEWER = 7101, BAR = 7102, REELS_TAB = 7103, HOME_TAB = 7104, OTHER_TAB = 7105,
             INBOX = 7106, CHAT = 7107, TOP_BAR = 7108, SHEET_HOLDER = 7109, SHEET_CONTENT = 7110, INBOX_BAR = 7111,
-            STORY = 7112, SEARCH_TAB = 7113, PROFILE_TAB = 7114;
+            STORY = 7112, SEARCH_TAB = 7113, PROFILE_TAB = 7114, TITLES = 7115;
 
     /** The window's own size: a view is only on screen as far as the window goes. */
     private int W, H;
@@ -75,6 +79,7 @@ public class FullScreenBarsTest {
         Settings.FULL_SCREEN_PROFILE.resetToDefault();
         Settings.FULL_SCREEN_HIDES.resetToDefault();
         Settings.SEE_THROUGH_STATUS_BAR.resetToDefault();
+        Settings.SEE_THROUGH_STATUS_BAR_REELS.resetToDefault();
         Settings.GLASS_TAB_BAR.resetToDefault();
         Settings.GLASS_TAB_BAR_FLOAT.resetToDefault();
         FullScreenBars.idForTests(FullScreenBars.STORY_VIEWER, STORY);
@@ -114,6 +119,7 @@ public class FullScreenBarsTest {
         Settings.FULL_SCREEN_PROFILE.resetToDefault();
         Settings.FULL_SCREEN_HIDES.resetToDefault();
         Settings.SEE_THROUGH_STATUS_BAR.resetToDefault();
+        Settings.SEE_THROUGH_STATUS_BAR_REELS.resetToDefault();
         Settings.GLASS_TAB_BAR.resetToDefault();
         Settings.GLASS_TAB_BAR_FLOAT.resetToDefault();
         // A height taken here for the pill would otherwise reach the next class's tests.
@@ -346,6 +352,66 @@ public class FullScreenBarsTest {
             FullScreenBars.registeredForTests(false);
             FullScreenBars.resetHeightsForTests(null);
         }
+    }
+
+    /**
+     * #1087: the story camera opens in the main window over Home, and its 9:16 layout reads the status
+     * bar's height Instagram keeps once, as it's made, and lays the story editor out below it. Made while
+     * See-through status bar ran Home up behind the clock, or while Full screen Home hid the status bar,
+     * it read HushGram's 0 and drew the editor for a gallery photo a status bar's height too high. Each
+     * such layout gets the height Instagram last offered. A height given through, and a 0 of Instagram's
+     * own, go through as they came.
+     */
+    @Test public void aCameraLayoutMadeOverHomeGetsTheStatusBarWithEverySwitch() {
+        FullScreenBars.registeredForTests(true);
+        try {
+            ViewGroup top = homeTopBar(200);
+            int status = statusPast(top);
+            FullScreenBars.nowResumed(activity);
+            assertEquals("no heights yet", 0, cameraStatus(0));
+            heights(status, 63);
+            FullScreenBars.Session session = watch();
+            assertEquals(status, FullScreenBars.barHeight(status));
+            assertEquals("a height given through stays", status, cameraStatus(status));
+            assertEquals("and a 0 then is Instagram's own", 0, cameraStatus(0));
+
+            Settings.SEE_THROUGH_STATUS_BAR.save(true);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(session.runsBehindNow());
+            assertFalse("the status bar still shows", session.isHidden());
+            assertEquals("Instagram keeps no room for the bar", 0, FullScreenBars.barHeight(status));
+            assertEquals("the camera's layout gets the status bar's height", status, cameraStatus(0));
+
+            Settings.FULL_SCREEN_HOME.save(true);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(session.isHidden());
+            assertEquals(0, FullScreenBars.barHeight(status));
+            assertEquals("with the bars hidden too", status, cameraStatus(0));
+
+            Settings.SEE_THROUGH_STATUS_BAR.save(false);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(0, FullScreenBars.barHeight(status));
+            assertEquals("with only Full screen Home", status, cameraStatus(0));
+
+            Settings.FULL_SCREEN_HOME.save(false);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(session.isHidden());
+            assertEquals(status, FullScreenBars.barHeight(status));
+            assertEquals("both off, the height goes through", status, cameraStatus(status));
+            assertEquals("and a 0 then is Instagram's own again", 0, cameraStatus(0));
+        } finally {
+            FullScreenBars.registeredForTests(false);
+            FullScreenBars.resetHeightsForTests(null);
+        }
+    }
+
+    /** What the camera's 9:16 layout builds itself with when Instagram's copy of the status bar's height holds [kept]. */
+    private static int cameraStatus(int kept) {
+        return FullScreenBars.cameraStatusBarHeight(kept);
     }
 
     /**
@@ -700,6 +766,186 @@ public class FullScreenBarsTest {
     }
 
     /**
+     * Discussion #1078: See-through status bar on Reels starts off, and Home's switch alone leaves Reels as
+     * Instagram draws them. On, a reel runs up behind the clock while the status bar still shows: the screens
+     * hear 0 for it, the Reels top bar is lowered below the clock, and a shade as tall as the bar, darkest at the
+     * top, sits behind the clock. Full screen Reels hiding the status bar comes first and takes the shade off,
+     * and the switch turned off, or Reels left, puts everything back.
+     */
+    @Test public void seeThroughStatusBarOnReelsRunsAReelUpBehindTheClockUnderAShade() {
+        assertFalse("off to start", Settings.SEE_THROUGH_STATUS_BAR_REELS.get());
+        FullScreenBars.idForTests(ReelsTopBar.BAR_ID, TOP_BAR);
+        List<String> told = new ArrayList<>();
+        FullScreenBars.resetHeightsForTests((listener, status, nav) -> told.add(listener + " " + status + " " + nav));
+        FullScreenBars.registeredForTests(true);
+        try {
+            showViewer(W, H);
+            ViewGroup top = new FrameLayout(activity);
+            top.setId(TOP_BAR);
+            ((ViewGroup) viewer).addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 20));
+            relayout();
+            int status = statusPast(top);
+            FullScreenBars.nowResumed(activity);
+            heights(status, 63);
+            Settings.SEE_THROUGH_STATUS_BAR.save(true);
+            FullScreenBars.Session session = watch();
+            assertEquals(FullScreenBars.Screen.REELS, screen());
+            assertFalse("Home's switch leaves Reels alone", session.runsBehindNow());
+            assertEquals(status, FullScreenBars.barHeight(status));
+            assertEquals(0, top.getPaddingTop());
+            assertNull(session.reelsShadeForTests());
+
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(true);
+            FullScreenBars.heightsAsked(activity, "reels");
+            heights(status, 63);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(session.runsBehindNow());
+            assertFalse("the status bar still shows", session.isHidden());
+            assertFalse(barsGone());
+            assertEquals("the screens heard the 0", "reels 0 63", told.get(told.size() - 1));
+            assertEquals(0, FullScreenBars.barHeight(status));
+            assertEquals("the navigation bar keeps its room", 63, FullScreenBars.navBarHeight(63));
+            assertEquals("the top bar below the clock", 30, top.getPaddingTop());
+            assertEquals("taller by as much, so its row keeps its height", 50, top.getLayoutParams().height);
+            assertEquals(1, session.barsLowered());
+            GradientDrawable shade = (GradientDrawable) session.reelsShadeForTests();
+            assertNotNull("a shade behind the clock", shade);
+            assertEquals(new Rect(0, 0, W, status), shade.getBounds());
+            assertArrayEquals("darkest at the top, gone at its foot",
+                    new int[] {FullScreenBars.REELS_SHADE_TOP, 0}, shade.getColors());
+            assertEquals("Home's room stays Home's", 0, session.barsBelowTheClock());
+
+            relayout();
+            session.evaluate();
+            assertEquals("lowered once, not again at each look", 30, top.getPaddingTop());
+            assertEquals(50, top.getLayoutParams().height);
+            assertTrue("one shade", shade == session.reelsShadeForTests());
+
+            FullScreenBars.cutoutForTests(status);
+            Settings.FULL_SCREEN_REELS.save(true);
+            session.evaluate();
+            assertTrue(session.isHidden());
+            assertFalse("Full screen Reels hides the bar itself", session.runsBehindNow());
+            assertNull("no shade over a hidden bar", session.reelsShadeForTests());
+            assertEquals("below the camera instead", 30, top.getPaddingTop());
+
+            Settings.FULL_SCREEN_REELS.save(false);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(session.isHidden());
+            assertTrue(session.runsBehindNow());
+            assertEquals("the status bar's 0 stays", 0, FullScreenBars.barHeight(status));
+            assertEquals(30, top.getPaddingTop());
+            assertNotNull("the shade is back", session.reelsShadeForTests());
+
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(false);
+            session.evaluate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(session.runsBehindNow());
+            assertEquals("reels " + status + " 63", told.get(told.size() - 1));
+            assertEquals(status, FullScreenBars.barHeight(status));
+            assertEquals("the bar has its own padding back", 0, top.getPaddingTop());
+            assertEquals(20, top.getLayoutParams().height);
+            assertEquals(0, session.barsLowered());
+            assertNull(session.reelsShadeForTests());
+
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(true);
+            session.evaluate();
+            assertNotNull(session.reelsShadeForTests());
+            root.removeView(viewer);
+            relayout();
+            session.evaluate();
+            assertFalse("Reels left", session.runsBehindNow());
+            assertNull("the shade goes with it", session.reelsShadeForTests());
+            assertEquals(status, FullScreenBars.barHeight(status));
+        } finally {
+            FullScreenBars.registeredForTests(false);
+            FullScreenBars.resetHeightsForTests(null);
+        }
+    }
+
+    /**
+     * Discussion #1078 on 458: the Reels top bar is a RelativeLayout that centers the Reels and Friends titles in its
+     * whole height, padding and all, so with the bar lowered below the clock the titles rode half as far as the + and
+     * the filter. They go the rest of the way by the bar's own title offset, half the padding rounded up, set once, and
+     * the offset goes back with the padding. Titles laid out from the bar's top follow the padding by themselves.
+     */
+    @Test public void theReelsTitlesStayLevelWithTheButtonsOfATopBarLoweredBelowTheClock() {
+        FullScreenBars.idForTests("clips_viewer_action_bar_title_container", TITLES);
+        FullScreenBars.resetHeightsForTests((listener, status, nav) -> { });
+        FullScreenBars.registeredForTests(true);
+        HookStatus.clear();
+        try {
+            showViewer(W, H);
+            ClipsViewerActionBar top = new ClipsViewerActionBar(activity);
+            View plus = new View(activity);
+            RelativeLayout.LayoutParams start = new RelativeLayout.LayoutParams(40, ViewGroup.LayoutParams.MATCH_PARENT);
+            start.addRule(RelativeLayout.ALIGN_PARENT_START);
+            top.addView(plus, start);
+            View titles = new View(activity);
+            titles.setId(TITLES);
+            RelativeLayout.LayoutParams centered = new RelativeLayout.LayoutParams(200, ViewGroup.LayoutParams.MATCH_PARENT);
+            centered.addRule(RelativeLayout.CENTER_IN_PARENT);
+            top.addView(titles, centered);
+            top.titles(titles);
+            ((ViewGroup) viewer).addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 56));
+            relayout();
+            assertEquals("level as Instagram lays them out", plus.getTop(), shownTop(titles));
+            // The clock reaches 31 pixels past the bar's top, an odd count, so half of it rounds.
+            int status = ReelsBarCutout.layoutTop(top, activity.getWindow().getDecorView()) + 31;
+            FullScreenBars.nowResumed(activity);
+            heights(status, 63);
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(true);
+            FullScreenBars.Session session = watch();
+            relayout();
+            assertTrue(session.runsBehindNow());
+            assertEquals(31, top.getPaddingTop());
+            assertEquals(87, top.getLayoutParams().height);
+            assertEquals("the + below the clock", 31, plus.getTop());
+            assertEquals("the titles keep their height", 56, titles.getHeight());
+            assertEquals("the titles on the +'s row", plus.getTop(), shownTop(titles));
+            assertEquals("half the padding, rounded up", 16, top.titleOffset());
+            String report = HookStatus.report().toString();
+            assertTrue(report, report.contains("Reels titles moved down with their top bar 1"));
+
+            relayout();
+            session.evaluate();
+            relayout();
+            assertEquals("set once, not at each look", 1, top.titleOffsetsSet());
+            assertEquals(plus.getTop(), shownTop(titles));
+
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(false);
+            session.evaluate();
+            relayout();
+            assertEquals(0, top.getPaddingTop());
+            assertEquals("the bar's own offset back", 0, top.titleOffset());
+            assertEquals(0f, titles.getTranslationY(), 0f);
+            assertEquals(plus.getTop(), shownTop(titles));
+
+            // Titles laid out from the bar's top, as in the bar Instagram builds in code.
+            RelativeLayout.LayoutParams fromTop = new RelativeLayout.LayoutParams(200, ViewGroup.LayoutParams.MATCH_PARENT);
+            fromTop.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+            titles.setLayoutParams(fromTop);
+            Settings.SEE_THROUGH_STATUS_BAR_REELS.save(true);
+            session.evaluate();
+            relayout();
+            assertEquals(31, top.getPaddingTop());
+            assertEquals("they follow the padding", plus.getTop(), shownTop(titles));
+            assertEquals("no offset for them", 0, top.titleOffset());
+            assertEquals(2, top.titleOffsetsSet());
+        } finally {
+            FullScreenBars.registeredForTests(false);
+            FullScreenBars.resetHeightsForTests(null);
+        }
+    }
+
+    /** Where [view] shows below its parent's top: laid out, then moved by its translation. */
+    private static int shownTop(View view) {
+        return view.getTop() + Math.round(view.getTranslationY());
+    }
+
+    /**
      * #626: on a Galaxy S21 with the bars hidden, Instagram sized the comments sheet's content past the
      * window's foot, so the comment box sat under the screen. The content is padded up by as much while
      * the bars stay hidden, kept as it is while the keyboard shows, and gets its own padding back when it
@@ -1050,6 +1296,22 @@ public class FullScreenBarsTest {
             FullScreenBars.registeredForTests(false);
             FullScreenBars.resetHeightsForTests(null);
         }
+    }
+
+    /**
+     * #1081: with nothing hidden and no pill, a 0 Instagram offers with the keyboard up is its own (some
+     * keyboards on a Samsung) and goes through. The height offered before stood in for it and left the
+     * Activity tab's reply box under the keys.
+     */
+    @Test public void aZeroInstagramOffersWithTheKeyboardUpIsItsOwn() {
+        boolean[] up = {false};
+        FullScreenBars.keyboardForTests(() -> up[0]);
+        assertEquals(63, FullScreenBars.navBarHeight(63));
+        up[0] = true;
+        assertEquals("Instagram's own 0 changed", 0, FullScreenBars.navBarHeight(0));
+        assertEquals(63, FullScreenBars.navBarHeight(63));
+        up[0] = false;
+        assertEquals(0, FullScreenBars.navBarHeight(0));
     }
 
     /**

@@ -47,6 +47,7 @@ public class FullScreenBarsSettingsTest {
         Settings.FILL_STORY_SCREEN.resetToDefault();
         Settings.FULL_SCREEN_HIDES.resetToDefault();
         Settings.SEE_THROUGH_STATUS_BAR.resetToDefault();
+        Settings.SEE_THROUGH_STATUS_BAR_REELS.resetToDefault();
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
         BaseSettings.SAFE_MODE.save(false);
@@ -68,6 +69,7 @@ public class FullScreenBarsSettingsTest {
         Settings.FILL_STORY_SCREEN.resetToDefault();
         Settings.FULL_SCREEN_HIDES.resetToDefault();
         Settings.SEE_THROUGH_STATUS_BAR.resetToDefault();
+        Settings.SEE_THROUGH_STATUS_BAR_REELS.resetToDefault();
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
         HushgramPreferenceFragment.riskNoticeOffForTests = false;
@@ -119,6 +121,7 @@ public class FullScreenBarsSettingsTest {
         assertNull(page.getPreferenceScreen().findPreference(Settings.FULL_SCREEN_EXPLORE.key));
         assertNull(page.getPreferenceScreen().findPreference(Settings.FULL_SCREEN_PROFILE.key));
         assertNull(page.getPreferenceScreen().findPreference(Settings.SEE_THROUGH_STATUS_BAR.key));
+        assertNull(page.getPreferenceScreen().findPreference(Settings.SEE_THROUGH_STATUS_BAR_REELS.key));
         assertFalse(ConfigurationBackup.eligible().containsKey(Settings.FULL_SCREEN_HIDES.key));
         assertFalse(ConfigurationBackup.eligible().containsKey(Settings.FULL_SCREEN_EXPLORE.key));
         assertFalse(ConfigurationBackup.eligible().containsKey(Settings.FILL_STORY_SCREEN.key));
@@ -370,5 +373,91 @@ public class FullScreenBarsSettingsTest {
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
         assertFalse(Settings.SEE_THROUGH_STATUS_BAR.get());
         assertTrue(Settings.SEE_THROUGH_STATUS_BAR.savedValue());
+    }
+
+    /**
+     * Discussion #1078: See-through status bar on Reels sits right under Hide the cover before a reel plays with only
+     * this patch in the build, starts off, needs no other switch, offers Restart now when flipped (the Reels viewer
+     * built with every switch off hears the status bar's height only once), is backed up, leaves Bars to hide asleep,
+     * since it hides no bar, and answers off while paused.
+     */
+    @Test public void seeThroughStatusBarOnReelsSitsUnderHideTheCoverAndStartsOff() throws Exception {
+        open(EnumSet.of(PatchFamily.FULL_SCREEN_BARS));
+        android.preference.Preference cover = page.getPreferenceScreen().findPreference(Settings.HIDE_REEL_COVER.key);
+        android.preference.Preference row = page.getPreferenceScreen().findPreference(Settings.SEE_THROUGH_STATUS_BAR_REELS.key);
+        assertNotNull(row);
+        PreferenceGroup group = (PreferenceGroup) cover.getParent();
+        assertSame(group, row.getParent());
+        assertEquals("Reels", group.getTitle().toString());
+        int at = -1;
+        for (int i = 0; i < group.getPreferenceCount(); i++) {
+            if (group.getPreference(i) == cover) at = i;
+        }
+        assertSame("right under Hide the cover before a reel plays", row, group.getPreference(at + 1));
+        assertEquals("See-through status bar on Reels", row.getTitle().toString());
+        assertEquals("A reel plays up behind the clock instead of under a black strip, with a soft shade at the top so "
+                + "the clock stays easy to read. The Reels top bar sits below the clock. When Full screen Reels hides "
+                + "the status bar, that comes first.", row.getSummary().toString());
+        assertTrue(PatchFamily.FULL_SCREEN_BARS.switches.contains(Settings.SEE_THROUGH_STATUS_BAR_REELS));
+        assertFalse(Settings.SEE_THROUGH_STATUS_BAR_REELS.defaultValue);
+        assertFalse(Settings.SEE_THROUGH_STATUS_BAR_REELS.get());
+        assertTrue("offers Restart now", Settings.SEE_THROUGH_STATUS_BAR_REELS.rebootApp);
+        assertTrue("needs no other switch", Settings.SEE_THROUGH_STATUS_BAR_REELS.isAvailable());
+        assertTrue(ConfigurationBackup.eligible().containsKey(Settings.SEE_THROUGH_STATUS_BAR_REELS.key));
+
+        Settings.SEE_THROUGH_STATUS_BAR_REELS.save(true);
+        assertTrue(Settings.SEE_THROUGH_STATUS_BAR_REELS.get());
+        assertFalse("it hides no bar", Settings.FULL_SCREEN_HIDES.isAvailable());
+        BaseSettings.PAUSED.save(true);
+        PauseForTests.pause(HushgramPause.Reason.SWITCH);
+        assertFalse(Settings.SEE_THROUGH_STATUS_BAR_REELS.get());
+        assertTrue(Settings.SEE_THROUGH_STATUS_BAR_REELS.savedValue());
+    }
+
+    /**
+     * #1092: Space above the tab bar is a slider right under See-through status bar on Reels, 0 to 60 dp in 2 dp
+     * notches. It starts at 0, where Instagram puts a reel, needs no switch and no restart, goes in a backup, has a
+     * picture, and is gone without the patch.
+     */
+    @Test public void spaceAboveTheTabBarIsASliderUnderSeeThroughOnReels() throws Exception {
+        try {
+            open(EnumSet.of(PatchFamily.FULL_SCREEN_BARS));
+            android.preference.Preference through = page.getPreferenceScreen().findPreference(Settings.SEE_THROUGH_STATUS_BAR_REELS.key);
+            android.preference.Preference found = page.getPreferenceScreen().findPreference(Settings.REEL_TAB_BAR_GAP.key);
+            assertTrue(String.valueOf(found), found instanceof HushgramPreferenceFragment.SliderRow);
+            HushgramPreferenceFragment.SliderRow row = (HushgramPreferenceFragment.SliderRow) found;
+            PreferenceGroup group = (PreferenceGroup) through.getParent();
+            assertSame(group, row.getParent());
+            assertEquals("Reels", group.getTitle().toString());
+            int at = -1;
+            for (int i = 0; i < group.getPreferenceCount(); i++) {
+                if (group.getPreference(i) == through) at = i;
+            }
+            assertSame("right under See-through status bar on Reels", row, group.getPreference(at + 1));
+            assertEquals("Space above the tab bar", row.getTitle().toString());
+            assertEquals("0 dp (standard)", String.valueOf(row.getSummary()));
+            android.view.View view = row.getView(null, (android.view.ViewGroup) controller.get().findViewById(android.R.id.content));
+            android.widget.SeekBar slider = (android.widget.SeekBar) view.findViewWithTag("hushgram_slider");
+            assertNotNull("the row carries its slider", slider);
+            assertEquals("0 to 60 dp in 2 dp notches", 30, slider.getMax());
+            assertEquals(0, slider.getProgress());
+            row.choose(38);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            assertEquals(38, (int) Settings.REEL_TAB_BAR_GAP.savedValue());
+            assertEquals("38 dp", String.valueOf(row.getSummary()));
+            assertEquals(Integer.valueOf(0), Settings.REEL_TAB_BAR_GAP.defaultValue);
+            assertTrue("needs no switch", Settings.REEL_TAB_BAR_GAP.isAvailable());
+            assertFalse("read as the screen is drawn, so no restart", Settings.REEL_TAB_BAR_GAP.rebootApp);
+            assertTrue(ConfigurationBackup.eligible().containsKey(Settings.REEL_TAB_BAR_GAP.key));
+            assertTrue("a picture of the space", SettingPictures.has(Settings.REEL_TAB_BAR_GAP.key));
+            controller.close();
+            controller = null;
+
+            open(EnumSet.of(PatchFamily.FEED_HEADER_LINE));
+            assertNull(page.getPreferenceScreen().findPreference(Settings.REEL_TAB_BAR_GAP.key));
+            assertFalse(ConfigurationBackup.eligible().containsKey(Settings.REEL_TAB_BAR_GAP.key));
+        } finally {
+            Settings.REEL_TAB_BAR_GAP.resetToDefault();
+        }
     }
 }

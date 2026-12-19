@@ -50,7 +50,7 @@ public class L10nTest {
 
     @Test
     public void everyLanguageTheBundleCarriesHasATableWithTheKey() {
-        assertEquals(Arrays.asList("ar", "de", "es", "in", "it", "ko", "pt-rbr", "th", "tr", "vi", "zh", "zh-rtw"), Arrays.asList(L10nTranslations.LANGUAGES));
+        assertEquals(Arrays.asList("ar", "de", "es", "in", "it", "ko", "pt-rbr", "ru", "th", "tr", "uk", "vi", "zh", "zh-rtw"), Arrays.asList(L10nTranslations.LANGUAGES));
         for (String language : L10nTranslations.LANGUAGES) {
             Map<String, String> table = L10nTranslations.of(language);
             assertNotNull(language, table);
@@ -290,6 +290,63 @@ public class L10nTest {
         assertEquals("f", L10n.pluralRow("few", one, other, polish));
         assertEquals("o", L10n.pluralRow("many", one, other, polish));
         assertEquals(one, L10n.pluralRow("one", one, other, polish));
+    }
+
+    /**
+     * A one form with no number of its own ("1 mention") only ever means one. Russian and
+     * Ukrainian call 21, 31 and 101 "one" too, so 21 mentions read as "1" until any count but 1
+     * took the other form.
+     */
+    @Test
+    public void aOneFormWithNoNumberIsNeverSaidOfTwentyOne() {
+        Context russian = in(new Locale("ru", "RU"));
+        assertEquals("one", L10n.pluralCategory(russian, 21));
+        String one = "1 mention";
+        String other = "%1$d mentions";
+        assertEquals(table("ru").get(one), L10n.quantity(russian, 1, one, other));
+        assertEquals(String.format(table("ru").get(other), 21L), L10n.quantity(russian, 21, one, other));
+        Context ukrainian = in(new Locale("uk", "UA"));
+        assertEquals(String.format(table("uk").get(other), 31L), L10n.quantity(ukrainian, 31, one, other));
+        // A one form that carries the number keeps the language's own choice for 21.
+        String counted = "Loading older messages. %1$d message so far.";
+        String counteds = "Loading older messages. %1$d messages so far.";
+        assertEquals(String.format(table("ru").get(counted), 21L), L10n.quantity(russian, 21, counted, counteds));
+    }
+
+    /** Ukrainian takes another noun form for 2 to 4, kept as a |few row of the other form. */
+    @Test
+    public void ukrainianCountsOfTwoToFourTakeTheirOwnForm() {
+        Context ukrainian = in(new Locale("uk", "UA"));
+        String one = "%1$d account";
+        String other = "%1$d accounts";
+        assertEquals("few", L10n.pluralCategory(ukrainian, 3));
+        assertEquals(String.format(table("uk").get(other + "|few"), 3L), L10n.quantity(ukrainian, 3, one, other));
+        assertEquals(String.format(table("uk").get(other + "|many"), 5L), L10n.quantity(ukrainian, 5, one, other));
+        assertEquals(String.format(table("uk").get(one), 21L), L10n.quantity(ukrainian, 21, one, other));
+        assertNotEquals(table("uk").get(other + "|few"), table("uk").get(other + "|many"));
+    }
+
+    /**
+     * Counts of 2 to 4 in Ukrainian say "сповіщення", not the "сповіщень" of 5 and up. The table
+     * had the 2-to-4 form only for accounts until 2026-12-12, so "3 сповіщень" showed for three
+     * notifications. Expected words are Ukrainian grammar, not read from the table.
+     */
+    @Test
+    public void ukrainianTwoToFourReadsRightOnEveryCountedRow() {
+        Context ukrainian = in(new Locale("uk", "UA"));
+        assertEquals("3 сповіщення", L10n.quantity(ukrainian, 3, "%d notification", "%d notifications"));
+        assertEquals("5 сповіщень", L10n.quantity(ukrainian, 5, "%d notification", "%d notifications"));
+        assertEquals("2 слова", L10n.quantity(ukrainian, 2, "%1$d word", "%1$d words"));
+        assertEquals("Скопійовано 4 повідомлення.",
+                L10n.quantity(ukrainian, 4, "Copied %1$d message.", "Copied %1$d messages."));
+        assertEquals("Вимкнено 2 типи сповіщень.", L10n.quantity(ukrainian, 2,
+                "%1$d notification type is muted.", "%1$d notification types are muted."));
+        assertEquals("Опубліковано понад 3 дні тому", L10n.quantity(ukrainian, 3,
+                "Posted more than %1$s day ago", "Posted more than %1$s days ago"));
+        assertEquals("Опубліковано понад 7 днів тому", L10n.quantity(ukrainian, 7,
+                "Posted more than %1$s day ago", "Posted more than %1$s days ago"));
+        assertEquals("Коротші за 2 секунди", L10n.quantity(ukrainian, 2,
+                "Shorter than %1$s second", "Shorter than %1$s seconds"));
     }
 
     @Test

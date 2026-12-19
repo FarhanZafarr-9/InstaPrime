@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import app.hushgram.extension.instagram.misc.GlassMenu;
 import app.hushgram.extension.shared.Utils;
 import app.hushgram.extension.shared.settings.preference.ImmediateAction;
 
@@ -1136,10 +1137,15 @@ public final class ScreenColors {
         if (dialog == null) return;
         Window window = dialog.getWindow();
         if (window != null) {
-            GradientDrawable panel = new GradientDrawable();
-            panel.setColor(this.dialog);
-            panel.setCornerRadius(dp(window.getDecorView(), 12));
-            window.setBackgroundDrawable(panel);
+            if (GlassMenu.glassDialogs()) {
+                // Glass dialogs (#1075): the menus' glass, over this look's own dialog surface.
+                GlassMenu.dialogPane(window, this.dialog);
+            } else {
+                GradientDrawable panel = new GradientDrawable();
+                panel.setColor(this.dialog);
+                panel.setCornerRadius(dp(window.getDecorView(), 12));
+                window.setBackgroundDrawable(panel);
+            }
             int width = Math.min(dialog.getContext().getResources().getDisplayMetrics().widthPixels
                     - dp(window.getDecorView(), 32), dp(window.getDecorView(), 560));
             window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);

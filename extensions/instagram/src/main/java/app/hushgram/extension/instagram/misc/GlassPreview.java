@@ -92,9 +92,17 @@ public final class GlassPreview extends View {
         return Settings.GLASS_TAB_BAR_REFRACT.get() ? Settings.GLASS_TAB_BAR_REFRACT_STRENGTH.get() : 0;
     }
 
+    /**
+     * The tint the sample draws with: the one picked under Tint color (#875), where AMOLED black turns frosted white
+     * over a light page, as on the bar (#1001).
+     */
+    private GlassTint tint() {
+        return GlassTabBar.tintOver(GlassTabBar.tintPicked(), base);
+    }
+
     /** The color the sample's glass is made from, under the tint picked under Tint color (#875). */
     public int glass() {
-        GlassTint tint = GlassTabBar.tintPicked();
+        GlassTint tint = tint();
         return GlassTabBar.glassColor(getContext(), base, tint,
                 tint == GlassTint.CUSTOM ? Settings.GLASS_TAB_BAR_TINT_CUSTOM.get() : null);
     }

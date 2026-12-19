@@ -118,8 +118,8 @@ val reelAboveCommentsPatch = bytecodePatch(
     name = "Control the reel above comments",
     description = "With a reel's comments open, a tap on the reel above them pauses or plays it and a hold plays it " +
         "at 2x, and the comments stay open. The sound button can sit on the reel's corner, and the comments can move " +
-        "up to a landscape reel. Likes, Share and the More menu can open part way up too, with the reel playing above " +
-        "them. All start off. Turn them on in HushGram settings > Reels.",
+        "up to a landscape reel. Likes, Share and the More menu can open part way up too, with the reel above them. " +
+        "All start off. Turn them on in HushGram settings > Reels.",
 ) {
     // Reels and Playback are at the limit, and the tap lands on a reel with its comments open.
     category("Comments")
@@ -355,13 +355,14 @@ internal fun BytecodePatchContext.findReelAboveComments(): ReelAboveCommentsHook
     val bottomSheet = sheetReader.parameterTypes.single().toString()
     val sheetClass = classDefByOrNull(bottomSheet) ?: refuse("the bottom sheet $bottomSheet isn't in the app")
     if (!AccessFlags.PUBLIC.isSet(sheetClass.accessFlags)) refuse("the bottom sheet $bottomSheet isn't public, so the extension can't reach it")
-    // Its height call: its one instance (ZF)V method, which sets the height to the share of its room.
+    // Its height call: its one instance method taking whether to tell its listeners and the share,
+    // which sets the height to the share of its room. (ZF)V up to 457; 458 takes the share first, (FZ)V.
     val movers = sheetClass.methods.filter {
         !AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation != null && it.returnType == "V" &&
-            it.parameterTypes.map(Any::toString) == listOf("Z", "F")
+            it.parameterTypes.map(Any::toString).let { taken -> taken == listOf("Z", "F") || taken == listOf("F", "Z") }
     }
     val mover = movers.singleOrNull()
-        ?: refuse("expected the bottom sheet $bottomSheet to have one instance (ZF)V method, its height call, found ${movers.size}")
+        ?: refuse("expected the bottom sheet $bottomSheet to have one instance (ZF)V or (FZ)V method, its height call, found ${movers.size}")
     val roomCall = mover.code().firstOrNull { it.opcode == Opcode.INVOKE_STATIC }?.methodReference()
         ?.takeIf { it.returnType == "I" && it.parameterTypes.size == 1 }
         ?: refuse("${mover.text()} doesn't start from a static call answering the sheet's room")
@@ -456,13 +457,15 @@ internal class ReelAboveCommentsStubs(
                 return p0
             """,
         )
-        // Its listeners left out: the manager keeps the reel where it laid it out.
+        // Its listeners left out: the manager keeps the reel where it laid it out. The share goes
+        // where the height call takes it, second up to 457 and first on 458.
+        val moved = if (found.mover.parameterTypes.first().toString() == "F") "p0, p1, v0" else "p0, v0, p1"
         rewriteStub(
             extension, moveSheet, 1,
             """
                 check-cast p0, $bottomSheet
                 const/4 v0, 0x0
-                invoke-virtual { p0, v0, p1 }, ${found.mover.text()}
+                invoke-virtual { $moved }, ${found.mover.text()}
                 return-void
             """,
         )

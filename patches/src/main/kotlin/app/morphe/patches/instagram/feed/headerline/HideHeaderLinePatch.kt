@@ -16,6 +16,7 @@ import app.morphe.patches.instagram.misc.extension.classesLoadingString
 import app.morphe.patches.instagram.misc.extension.enableStatus
 import app.morphe.patches.instagram.misc.extension.instagramExtensionPatch
 import app.morphe.patches.instagram.misc.extension.loadsString
+import app.morphe.patches.instagram.misc.extension.patchLog
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
@@ -33,6 +34,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import app.morphe.patches.instagram.misc.extension.modelMedia
 
 internal const val HEADER_LINE_STATUS = "feedHeaderLine"
 internal const val HEADER_LINE_KINDS = "$EXTENSION_PACKAGE/feed/HeaderLine;->kinds(Ljava/util/List;)Ljava/util/List;"
@@ -51,7 +53,7 @@ internal const val SPONSORED_LINE = "Sponsored(sponsoredSubtitleUiState="
 internal const val PAID_LINE = "PaidPartnership(paidPartnershipSubtitleUiState="
 
 private const val LIST = "Ljava/util/List;"
-private const val MEDIA = "Lcom/instagram/feed/media/Media;"
+private val BytecodePatchContext.MEDIA: String get() = modelMedia
 
 private fun refuse(detail: String): Nothing = throw PatchException("Hide the line under names: $detail")
 
@@ -66,11 +68,28 @@ internal class HeaderLineSite(val owner: String, val method: String, val at: Int
  * name) builds the list of label kinds for the line under the author, then asks its size and compares
  * it with 2: two or more build the sliding line, fewer the one that stays put or none. The first such
  * size check, right before the line's state is made from Media and that list, is the site.
+ *
+ * 458 outlines the invalid state into a method of its own (`LX/02Sy;->A02(Media)` on 386421780), so
+ * the method loading the name no longer counts anything. The builder is then the one other method
+ * of that class taking a Media and answering the same state that holds such a size check.
  */
 internal fun BytecodePatchContext.findHeaderLine(): HeaderLineSite {
-    val builder = classesLoadingString(FEED_HEADER_BUILDER).flatMap { owner ->
-        owner.methods.filter { loadsString(it, FEED_HEADER_BUILDER) && it.parameterTypes.any { type -> type.toString() == MEDIA } }
+    val media = MEDIA
+    val (owner, loader) = classesLoadingString(FEED_HEADER_BUILDER).flatMap { owner ->
+        owner.methods.filter { loadsString(it, FEED_HEADER_BUILDER) && it.parameterTypes.any { type -> type.toString() == media } }
+            .map { owner to it }
     }.singleOrNull() ?: refuse("expected one feed header builder")
+    fun gated(method: Method) = method.code().let { body -> body.indices.any { twoGateSize(body, it) != null } }
+    val builder = if (gated(loader)) loader else {
+        val beside = owner.methods.filter { method ->
+            method != loader && method.returnType == loader.returnType &&
+                method.parameterTypes.any { type -> type.toString() == media } && gated(method)
+        }
+        beside.singleOrNull() ?: refuse(
+            "no size check against 2 in ${loader.definingClass}->${loader.name}, and ${beside.size} methods beside it " +
+                "taking a post and answering ${loader.returnType} hold one",
+        )
+    }
     val code = builder.code()
     val gates = code.indices.mapNotNull { at -> twoGateSize(code, at)?.let { at to it } }
     val (at, size) = gates.firstOrNull() ?: refuse("no size check against 2 in ${builder.definingClass}->${builder.name}")
@@ -90,16 +109,24 @@ internal fun BytecodePatchContext.findHeaderLine(): HeaderLineSite {
 /**
  * At [at]: invoke-interface {vL} List.size(), move-result vS, if-lt vS, vT where vT was last set to 2,
  * and the index of the size call, or null. 456.1's armeabi-v7a build keeps the 2 in a high register
- * and moves it into vT between the move-result and the if-lt.
+ * and moves it into vT between the move-result and the if-lt. 458 puts moves of other values there
+ * (`LX/02Sy;->A01` on 386421780 sets up the state's arguments), which may write neither the count
+ * nor the list.
  */
 private fun twoGateSize(code: List<Instruction>, at: Int): Int? {
     if (at < 2 || code[at].opcode != Opcode.IF_LT) return null
     val gate = code[at] as TwoRegisterInstruction
     var limit = gate.registerB
     var resultAt = at - 1
-    val between = code[resultAt]
-    if (between.opcode in setOf(Opcode.MOVE, Opcode.MOVE_FROM16, Opcode.MOVE_16) && (between as TwoRegisterInstruction).registerA == limit) {
-        limit = between.registerB
+    val moved = mutableListOf<Int>()
+    while (resultAt > 1 && at - resultAt <= GATE_MOVES && code[resultAt].opcode in NUMBER_MOVES + OBJECT_MOVES) {
+        val between = code[resultAt] as TwoRegisterInstruction
+        if (between.registerA == limit) {
+            if (between.opcode !in NUMBER_MOVES) return null
+            limit = between.registerB
+        } else {
+            moved += between.registerA
+        }
         resultAt--
     }
     if (resultAt < 1) return null
@@ -110,6 +137,7 @@ private fun twoGateSize(code: List<Instruction>, at: Int): Int? {
     val result = code[resultAt]
     if (result.opcode != Opcode.MOVE_RESULT) return null
     if (gate.registerA != (result as OneRegisterInstruction).registerA || limit == gate.registerA) return null
+    if (gate.registerA in moved || (size as Instruction35c).registerC in moved) return null
     val set = (resultAt - 2 downTo 0).firstOrNull { back -> writes(code[back], limit) } ?: return null
     val two = code[set].opcode in setOf(Opcode.CONST_4, Opcode.CONST_16) && (code[set] as NarrowLiteralInstruction).narrowLiteral == 2
     return if (two) resultAt - 1 else null
@@ -117,6 +145,11 @@ private fun twoGateSize(code: List<Instruction>, at: Int): Int? {
 
 private fun writes(instruction: Instruction, register: Int): Boolean =
     instruction.opcode.setsRegister() && (instruction as? OneRegisterInstruction)?.registerA == register
+
+/** How many moves may sit between the count and its compare. */
+private const val GATE_MOVES = 6
+private val NUMBER_MOVES = setOf(Opcode.MOVE, Opcode.MOVE_FROM16, Opcode.MOVE_16)
+private val OBJECT_MOVES = setOf(Opcode.MOVE_OBJECT, Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_OBJECT_16)
 
 /** The constructor call at [made] takes [list], directly or through a move-object into its range. */
 private fun hands(code: List<Instruction>, from: Int, made: Int, list: Int): Boolean {
@@ -250,6 +283,87 @@ internal fun BytecodePatchContext.hideReelLine(site: ReelLineSite) {
     )
 }
 
+internal const val TRANSLATE_PILL = "$EXTENSION_PACKAGE/feed/HeaderLine;->dropsPill(Ljava/lang/Object;)Z"
+
+/** The analytics names of the caption's Translate with AI offer and of its Translated with AI line, which its builder loads. */
+internal const val TRANSLATE_PILL_NAME = "translate_with_meta_ai_pill"
+internal const val TRANSLATED_PILL_NAME = "translated_with_meta_ai_pill"
+
+/**
+ * Where the caption's translation pill is picked: [ordinal] is the Enum.ordinal() call on the pill's
+ * kind in v[kind], whose answer goes to v[scratch] and then a switch, and [none] the switch's default,
+ * Instagram's no-pill state read and returned.
+ */
+internal class TranslatePillSite(val owner: String, val method: String, val ordinal: Int, val kind: Int, val scratch: Int, val none: Int)
+
+/**
+ * The caption's translation pill builder (the one method loading both pill names that calls an
+ * enum's ordinal() and answers an object, the pill; the pill enum's static initializer and a static
+ * table of logging names load them too, and so do two tap loggers that switch on the same kind and
+ * answer nothing) asks which pill the caption gets, a kind enum, and switches on its ordinal:
+ * Translate with AI, Translated with AI, the creator's own translations, or past the switch, no
+ * pill. The site is that ordinal call.
+ */
+internal fun BytecodePatchContext.findTranslatePill(): TranslatePillSite {
+    val builders = classesLoadingString(TRANSLATE_PILL_NAME).flatMap { owner ->
+        owner.methods.filter { method ->
+            method.returnType.startsWith("L") &&
+                loadsString(method, TRANSLATE_PILL_NAME) && loadsString(method, TRANSLATED_PILL_NAME) &&
+                method.code().any { it.opcode == Opcode.INVOKE_VIRTUAL && (it.reference() as? MethodReference)?.name == "ordinal" }
+        }
+    }
+    val builder = builders.singleOrNull() ?: refuse(
+        "expected one caption translation pill builder loading $TRANSLATE_PILL_NAME and $TRANSLATED_PILL_NAME " +
+            "with an ordinal() call answering an object, found ${builders.map { "${it.definingClass}->${it.name}" }}",
+    )
+    val code = builder.code()
+    val where = "${builder.definingClass}->${builder.name}"
+    val ordinal = code.indices.singleOrNull { at ->
+        code[at].opcode == Opcode.INVOKE_VIRTUAL && (code[at].reference() as? MethodReference)?.let {
+            it.name == "ordinal" && it.parameterTypes.isEmpty() && it.returnType == "I"
+        } == true
+    } ?: refuse("expected one ordinal() call in $where")
+    if ((code[ordinal] as? Instruction35c)?.registerCount != 1) refuse("the ordinal() call in $where isn't on one enum")
+    val kind = (code[ordinal] as Instruction35c).registerC
+    val result = code.getOrNull(ordinal + 1)
+    if (result?.opcode != Opcode.MOVE_RESULT) refuse("the ordinal in $where isn't kept")
+    val scratch = (result as OneRegisterInstruction).registerA
+    val switch = (ordinal + 2 until code.size).firstOrNull { at ->
+        code[at] is OffsetInstruction || code[at].opcode.let { it == Opcode.RETURN || it == Opcode.RETURN_OBJECT || it == Opcode.THROW }
+    } ?: refuse("nothing follows the ordinal in $where")
+    if (code[switch].opcode != Opcode.PACKED_SWITCH && code[switch].opcode != Opcode.SPARSE_SWITCH) refuse("the ordinal in $where isn't switched on")
+    if ((code[switch] as OneRegisterInstruction).registerA != scratch) refuse("the switch in $where isn't on the ordinal")
+    val none = switch + 1
+    val read = code.getOrNull(none)
+    val back = code.getOrNull(none + 1)
+    if (read?.opcode != Opcode.SGET_OBJECT || back?.opcode != Opcode.RETURN_OBJECT ||
+        (read as OneRegisterInstruction).registerA != (back as OneRegisterInstruction).registerA
+    ) refuse("the switch's default in $where isn't a no-pill state returned")
+    if (kind > 15 || scratch > 15) refuse("registers v$kind and v$scratch need a wide form")
+    val branchedOnto = branchesOnto(code, ordinal)
+    if (branchedOnto.isNotEmpty()) refuse("$branchedOnto branch onto the ordinal in $where")
+    return TranslatePillSite(builder.definingClass, "${builder.name}(${builder.parameterTypes.joinToString("")})${builder.returnType}", ordinal, kind, scratch, none)
+}
+
+/**
+ * Right before the pill's kind is switched on, the extension is asked whether the caption leaves
+ * this kind out, and a yes goes to Instagram's own no-pill state.
+ */
+internal fun BytecodePatchContext.hideTranslatePill(site: TranslatePillSite) {
+    val method = mutableClassDefBy(site.owner).methods.singleOrNull {
+        "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" == site.method
+    } ?: refuse("${site.owner}->${site.method} is gone")
+    method.addInstructionsWithLabels(
+        site.ordinal,
+        """
+            invoke-static { v${site.kind} }, $TRANSLATE_PILL
+            move-result v${site.scratch}
+            if-nez v${site.scratch}, :none
+        """.trimIndent(),
+        ExternalLabel("none", method.getInstruction(site.none)),
+    )
+}
+
 private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 private fun Instruction.reference() = (this as? ReferenceInstruction)?.reference
 
@@ -276,8 +390,17 @@ val hideHeaderLinePatch = bytecodePatch(
         requireStatusMethod(HEADER_LINE_STATUS)
         val feed = findHeaderLine()
         val reels = findReelLine()
+        // The caption's Translate with AI offer (#787) is a part of its own: a build without its pill
+        // builder keeps the line under names and only loses that one.
+        val pill = try {
+            findTranslatePill()
+        } catch (unknown: PatchException) {
+            patchLog.warning("${unknown.message}. Hide AI labels under names leaves the Translate with AI offer on captions.")
+            null
+        }
         hideHeaderLine(feed)
         hideReelLine(reels)
+        pill?.let { hideTranslatePill(it) }
         enableStatus(HEADER_LINE_STATUS)
     }
 }

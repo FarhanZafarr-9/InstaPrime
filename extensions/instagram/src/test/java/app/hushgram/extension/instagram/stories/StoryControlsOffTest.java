@@ -17,6 +17,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -34,6 +35,7 @@ import org.robolectric.annotation.Config;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.shared.SettingsContextRule;
+import app.hushgram.extension.shared.ViewWatcher;
 import app.hushgram.extension.shared.diagnostics.HookStatus;
 import app.hushgram.extension.shared.settings.BaseSettings;
 import app.hushgram.extension.shared.settings.HushgramPause;
@@ -132,6 +134,7 @@ public class StoryControlsOffTest {
         Settings.STORY_CONTROLS_SPACING.resetToDefault();
         Settings.STORY_SEEK_BAR.resetToDefault();
         Settings.STORY_SEEK_TIME.resetToDefault();
+        Settings.HIDE_STORY_REPLY_BOX.resetToDefault();
         Settings.STORY_CONTROLS_OFF_STORY.save(true);
         HookStatus.clear();
     }
@@ -145,6 +148,7 @@ public class StoryControlsOffTest {
         Settings.STORY_CONTROLS_SPACING.resetToDefault();
         Settings.STORY_SEEK_BAR.resetToDefault();
         Settings.STORY_SEEK_TIME.resetToDefault();
+        Settings.HIDE_STORY_REPLY_BOX.resetToDefault();
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
         HookStatus.clear();
@@ -211,14 +215,58 @@ public class StoryControlsOffTest {
                 HookStatus.missing(FamilyNames.STORY_BUTTONS_ROOM).isEmpty());
     }
 
+    /**
+     * #950, #957: 60 px of black over the card is too little for the 126 px the header draws. The card
+     * shrinks about the middle of its top and moves down to keep its bottom, so the whole header comes
+     * off it and the name row goes on top, under the bars, instead of staying on the story under the bar.
+     */
     @Test
-    public void withLessRoomItGoesAsFarAsTheBarsAndKeepsItsOrder() {
+    public void withLittleRoomTheCardShrinksSoTheWholeHeaderComesOffWithTheNameOnTop() {
         open(60);
-        assertEquals(-75f, header.getTranslationY(), 0f);
-        assertEquals("what it draws starts right under the bars", pageTop - 60, top(progress));
+        float scale = media.getScaleY();
+        assertEquals("the 1060 px from the bars to the card's bottom, less 3 spare, over 1126", 1057f / 1126f, scale, 0.0001f);
+        assertEquals(scale, media.getScaleX(), 0f);
+        assertTrue(scale >= StoryButtonsRoom.SMALLEST);
+        assertEquals("about the middle of its top", 360f, media.getPivotX(), 0f);
+        assertEquals(0f, media.getPivotY(), 0f);
+        assertEquals("down as far as it shrank", 61f, media.getTranslationY(), 0f);
+        assertEquals("its bottom stays", pageTop + 1000, top(media) + 1000 * scale, 1f);
+        assertEquals("the whole header comes off the card", -141f, header.getTranslationY(), 0f);
+        assertEquals("the name row goes where the bar was", -4f, row.getTranslationY(), 0f);
+        assertEquals("the bar goes to the header's bottom", 120f, progress.getTranslationY(), 0f);
+        assertTrue("the bar ends on the card's top", top(progress) + 6 * scale <= top(media) + 1);
+        assertTrue("the name row starts under the bars", top(row) >= pageTop - 60);
+        assertFalse(media.getClipChildren());
+        assertEquals("the card draws up to the bars, in its own pixels", Integer.valueOf(128),
+                StoryButtonsRoom.aboveForTests(media));
+        frame();
+        frame();
+        assertEquals("later frames keep it", scale, media.getScaleY(), 0f);
+        assertEquals(61f, media.getTranslationY(), 0f);
+        assertEquals(-141f, header.getTranslationY(), 0f);
+
+        Settings.STORY_CONTROLS_OFF_STORY.save(false);
+        frame();
+        assertEquals("the switch going off gives the card its size back", 1f, media.getScaleY(), 0f);
+        assertEquals(1f, media.getScaleX(), 0f);
+        assertFalse("and its pivot", media.isPivotSet());
+        assertEquals(0f, media.getTranslationY(), 0f);
+        assertEquals(0f, header.getTranslationY(), 0f);
+    }
+
+    /** #957: the card shrinks no smaller than its smallest, and the header goes as far as the bars, in Instagram's order. */
+    @Test
+    public void theCardShrinksNoSmallerThanItsSmallest() {
+        open(-100);
+        assertEquals(StoryButtonsRoom.SMALLEST, media.getScaleY(), 0f);
+        assertEquals("down 1/8 of 1000", 125f, media.getTranslationY(), 0f);
+        assertEquals("the 25 px under the bars are 28 of the card's, plus the empty strip", -43f,
+                header.getTranslationY(), 0f);
         assertEquals("the order stays", 0f, row.getTranslationY(), 0f);
         assertEquals(0f, progress.getTranslationY(), 0f);
+        assertEquals("what it draws starts right under the bars", pageTop + 100, top(progress), 1);
         assertFalse(media.getClipChildren());
+        assertEquals(Integer.valueOf(28), StoryButtonsRoom.aboveForTests(media));
     }
 
     @Test
@@ -249,19 +297,22 @@ public class StoryControlsOffTest {
     }
 
     @Test
-    public void withNoRoomOnlyTheEmptyStripGoesAndNothingStopsClipping() {
-        open(0);
+    public void withNoRoomEvenAtItsSmallestOnlyTheEmptyStripGoesAndNothingStopsClipping() {
+        open(-200);
+        assertEquals(StoryButtonsRoom.SMALLEST, media.getScaleY(), 0f);
         assertEquals("the bar comes up to the card's top", -15f, header.getTranslationY(), 0f);
-        assertEquals(pageTop, top(progress));
+        assertEquals(top(media), top(progress));
         assertTrue(media.getClipChildren());
         assertTrue(page.getClipChildren());
         assertNull("nothing draws above the card", StoryButtonsRoom.aboveForTests(media));
     }
 
     @Test
-    public void aCardClippedToItsShapeKeepsTheHeaderOnIt() {
+    public void aCardClippedToItsShapeKeepsTheHeaderOnItAndItsSize() {
         media.setClipToOutline(true);
-        open(141);
+        open(60);
+        assertEquals("a smaller card gives the header no room", 1f, media.getScaleY(), 0f);
+        assertEquals(0f, media.getTranslationY(), 0f);
         assertEquals("only the strip that draws nothing", -15f, header.getTranslationY(), 0f);
         assertEquals(0f, row.getTranslationY(), 0f);
         assertTrue(page.getClipChildren());
@@ -559,13 +610,18 @@ public class StoryControlsOffTest {
         assertEquals(120f, progress.getTranslationY(), 0f);
     }
 
-    /** Centered with too little room for it, the header goes up as far as it can, as it did. */
+    /** Centered with too little room for it, the card shrinks and the header sits in the middle of what's left (#957). */
     @Test
-    public void centeredWithoutRoomGoesAsFarAsTheBars() {
+    public void centeredWithLittleRoomShrinksTheCardAndCentersTheHeader() {
         Settings.STORY_CONTROLS_SPACING.save(StoryControlsSpacing.CENTERED);
         open(60);
-        assertEquals(-75f, header.getTranslationY(), 0f);
-        assertEquals(0f, row.getTranslationY(), 0f);
+        float scale = media.getScaleY();
+        assertTrue(String.valueOf(scale), scale < 1f && scale >= StoryButtonsRoom.SMALLEST);
+        assertEquals("128 px of the card's over it, 2 left over, 1 of it under", -142f, header.getTranslationY(), 0f);
+        assertEquals(-4f, row.getTranslationY(), 0f);
+        float above = top(row) - (pageTop - 60);
+        float below = top(media) - (top(progress) + 6 * scale);
+        assertTrue(above + " over it, " + below + " under it", Math.abs(above - below) <= 1.5f && below >= -0.5f);
     }
 
     /** Gives the row along the toolbar's bottom an 88 px reply box ending in its 40 px of padding. */
@@ -633,6 +689,43 @@ public class StoryControlsOffTest {
         assertEquals(6, top(box) - (top(media) + media.getHeight()));
     }
 
+    /**
+     * #957: a 1180 px card, like a 9:16 story on a phone that leaves little black, ends a gap over the
+     * reply box only 84 px under the bars, too little for the header's parts and three gaps. It shrinks
+     * so every gap, the bars to the name row through the card to the reply box, is the same.
+     */
+    @Test
+    public void evenGapsShrinkACardThatLeavesTooLittleRoom() {
+        FrameLayout.LayoutParams card = (FrameLayout.LayoutParams) media.getLayoutParams();
+        card.height = 1180;
+        media.setLayoutParams(card);
+        Settings.STORY_CONTROLS_SPACING.save(StoryControlsSpacing.GAP_8);
+        View box = replyBox();
+        int[] taps = {0};
+        row.setOnClickListener(v -> taps[0]++);
+        open(60);
+        float scale = media.getScaleY();
+        assertTrue(String.valueOf(scale), scale < 1f && scale >= StoryButtonsRoom.SMALLEST);
+        float cardTop = top(media);
+        float cardBottom = cardTop + 1180 * scale;
+        float barTop = top(progress);
+        float barBottom = barTop + 6 * scale;
+        float rowTop = top(row);
+        float rowBottom = rowTop + 122 * scale;
+        String at = "bars " + (pageTop - 60) + ", row " + rowTop + ".." + rowBottom + ", bar " + barTop + ".."
+                + barBottom + ", card " + cardTop + ".." + cardBottom + ", box " + top(box);
+        assertEquals(at, 8f, top(box) - cardBottom, 1f);
+        assertEquals(at, 8f, cardTop - barBottom, 1f);
+        assertEquals(at, 8f, barTop - rowBottom, 1f);
+        assertTrue(at, rowTop - (pageTop - 60) >= 7f);
+        assertEquals("the name row is on top", -22f, row.getTranslationY(), 0f);
+        Activity activity = controller.get();
+        float y = top(row) + 40;
+        assertTrue(StoryButtonsRoom.touch(activity, event(MotionEvent.ACTION_DOWN, 100, y)));
+        assertTrue(StoryButtonsRoom.touch(activity, event(MotionEvent.ACTION_UP, 100, y)));
+        assertEquals("the smaller name row up there still takes a tap", 1, taps[0]);
+    }
+
     /** The seek bar's place with even gaps (#957): its line a gap over the reply box, its time a gap over the line. */
     @Test
     public void evenGapsPutTheSeekBarsLineAndTimeAGapApart() {
@@ -644,6 +737,121 @@ public class StoryControlsOffTest {
         int[] wide = StorySeekBar.evenly(100, 12, 4, 16);
         assertEquals("wider gaps make a taller touch area that still ends at the box", 28, wide[1]);
         assertEquals(100, wide[0]);
+    }
+
+    /**
+     * #1076: a 720 x 1640 phone (xhdpi) with 56 px of black between the system's bars and a 9:16 card,
+     * and under the card a 130 px footer whose reply box Hide the reply box on stories keeps hidden,
+     * with nothing else in it. With 8 dp gaps the card used to stop a gap over the hidden box, leaving
+     * its room empty under it and too little room over it, so it shrank. It now takes the box's room,
+     * ending a gap over the system's bars, and the name row and progress bar stack up a gap apart over
+     * it at full size, with three-button navigation and with gestures.
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h820dp-xhdpi")
+    public void onAShortPhoneTheCardTakesTheRoomTheHiddenReplyBoxLeaves() {
+        for (int navigation : new int[] {96, 32}) {
+            StoryButtonsRoom.resetForTests();
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.PAGE, page.getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.MEDIA, media.getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.TOOLBAR, toolbar.getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.FOOTER, toolbar.getChildAt(0).getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.HEADER, header.getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.PROGRESS, progress.getId());
+            StoryButtonsRoom.putIdForTests(controller.get(), StoryButtonsRoom.HEADER_ROW, row.getId());
+            StoryButtonsRoom.readerForTests(of -> of == viewer ? viewerView : null);
+            assertEquals("a 1640 px window", 1640, page.getRootView().getHeight());
+            onAShortPhone(navigation);
+        }
+    }
+
+    private void onAShortPhone(int navigation) {
+        Settings.STORY_CONTROLS_SPACING.save(StoryControlsSpacing.GAP_8);
+        Settings.STORY_PROGRESS_ABOVE_NAME.save(true);
+        Settings.HIDE_STORY_REPLY_BOX.save(true);
+        FrameLayout footer = (FrameLayout) toolbar.getChildAt(0);
+        if (footer.getChildCount() == 0) footer.addView(new View(footer.getContext()), new FrameLayout.LayoutParams(720, 88, Gravity.BOTTOM));
+        View box = footer.getChildAt(0);
+        box.setVisibility(View.INVISIBLE);
+        footer.setPadding(0, 0, 0, 20);
+        footer.getLayoutParams().height = 130;
+        media.getLayoutParams().height = 1280;
+        toolbar.getLayoutParams().height = 1410;
+        for (View view : new View[] {media, header, progress, row, toolbar}) view.setTranslationY(0f);
+        media.setScaleX(1f);
+        media.setScaleY(1f);
+        FrameLayout.LayoutParams placed = (FrameLayout.LayoutParams) page.getLayoutParams();
+        int offset = top(viewerView);
+        placed.topMargin = Math.max(0, 104 - offset);
+        int pageAt = offset + placed.topMargin;
+        int window = page.getRootView().getHeight();
+        placed.height = window - navigation - pageAt;
+        page.setLayoutParams(placed);
+        idle();
+        assertTrue("room for the card and the footer: " + placed.height, placed.height >= 1410);
+        assertEquals(pageAt, top(page));
+        int bars = pageAt - 56;
+        StoryButtonsRoom.barsForTests(bars, navigation);
+        StoryButtonsRoom.resumed(viewer);
+        frame();
+        frame();
+        int gap = 16;
+        String at = "navigation " + navigation + ": card " + top(media) + " scale " + media.getScaleY() + ", floor "
+                + (window - navigation);
+        assertEquals(at, 1f, media.getScaleY(), 0f);
+        assertEquals(at + ": the card ends a gap over the system's bars", gap,
+                window - navigation - (top(media) + 1280));
+        assertEquals(at + ": the name row ends a gap over the card", gap, top(media) - (top(row) + row.getHeight()));
+        assertEquals(at + ": the bar ends a gap over the name row", gap, top(row) - (top(progress) + progress.getHeight()));
+        assertTrue(at + ": the bar stays under the bars", top(progress) >= bars + gap);
+        assertEquals("the hidden box stays hidden", View.INVISIBLE, box.getVisibility());
+    }
+
+    /**
+     * #948: a story opened from its ring is first drawn as a copy of its first page, straight on the
+     * activity's content, before the viewer exists. The copy's header goes up off the card in the very
+     * frame it's first laid out in, so nothing jumps when the viewer's own page takes over.
+     */
+    @Test
+    public void aCopyARingOpensWithHasItsHeaderUpFromItsFirstFrame() {
+        Activity activity = controller.get();
+        int openingId = View.generateViewId();
+        StoryButtonsRoom.putIdForTests(activity, StoryReplyBox.OPENING, openingId);
+        viewerView.removeView(page);
+        FrameLayout opening = new FrameLayout(activity);
+        opening.setId(openingId);
+        FrameLayout.LayoutParams placed = new FrameLayout.LayoutParams(720, 1300, Gravity.TOP);
+        placed.topMargin = 200;
+        opening.addView(page, placed);
+        FrameLayout copy = new FrameLayout(activity);
+        copy.addView(opening, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        content.addView(copy, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        idle();
+        StoryButtonsRoom.barsForTests(top(page) - 141, 0);
+        StoryButtonsRoom.watch(activity);
+        assertTrue("an activity resumed with a switch on looks for copies",
+                ViewWatcher.joined(activity, StoryButtonsRoom.OPENINGS));
+        assertFalse("the frame goes on", StoryButtonsRoom.OPENINGS.preDraw(activity, true));
+        assertEquals("the copy's header is up in the frame it's first laid out in", -141f, header.getTranslationY(), 0f);
+        assertEquals("with the name on top", -4f, row.getTranslationY(), 0f);
+        assertEquals(120f, progress.getTranslationY(), 0f);
+        assertEquals(1, StoryButtonsRoom.openingsForTests());
+        StoryButtonsRoom.OPENINGS.preDraw(activity, true);
+        assertEquals("a copy already kept isn't taken again", 1, StoryButtonsRoom.openingsForTests());
+        frame();
+        assertEquals("its own keeper keeps it there", -141f, header.getTranslationY(), 0f);
+        Settings.STORY_CONTROLS_OFF_STORY.save(false);
+        frame();
+        assertEquals("the switch going off puts it back", 0f, header.getTranslationY(), 0f);
+        assertFalse(StoryButtonsRoom.OPENINGS.preDraw(activity, true));
+        assertTrue("Keep story buttons below the story, on by default, places a copy too",
+                ViewWatcher.joined(activity, StoryButtonsRoom.OPENINGS));
+        Settings.KEEP_STORY_BUTTONS_BELOW.save(false);
+        assertFalse(StoryButtonsRoom.OPENINGS.preDraw(activity, true));
+        assertFalse("and with both off it stops looking for copies", ViewWatcher.joined(activity, StoryButtonsRoom.OPENINGS));
     }
 
     @Test

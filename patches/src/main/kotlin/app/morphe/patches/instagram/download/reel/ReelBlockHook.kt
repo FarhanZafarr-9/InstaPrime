@@ -18,6 +18,7 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
+import app.morphe.patches.instagram.misc.extension.modelUser
 
 private const val BLOCK_PATCH = "Download any reel"
 
@@ -36,12 +37,9 @@ internal const val BLOCK_HELPER_ANCHOR = "comment_deletion_bottom_sheet_upsell"
 private const val BLOCK_CONTEXT = "Landroid/content/Context;"
 private const val BLOCK_ACTIVITY = "Landroidx/fragment/app/FragmentActivity;"
 private const val BLOCK_SESSION = "Lcom/instagram/common/session/UserSession;"
-private const val BLOCK_USER = "Lcom/instagram/user/model/User;"
+private val BytecodePatchContext.BLOCK_USER: String get() = modelUser
 private const val BLOCK_STRING = "Ljava/lang/String;"
 private const val BLOCK_OBJECT = "Ljava/lang/Object;"
-
-/** How many instructions the Not interested icon's block is, which the Block icon's goes in front of. */
-internal const val NOT_INTERESTED_BLOCK = 14
 
 /**
  * What the Block icon beside a reel (#191) needs. Instagram's [helper] opens its own block sheet for
@@ -116,7 +114,8 @@ internal fun BytecodePatchContext.findBlockSite(found: NotInterestedSite): Block
 }
 
 /**
- * Right in front of the Not interested icon's block at each of [site]'s places, asks the extension
+ * Right in front of the Not interested icon's block at each of [site]'s places (or of the Interested
+ * icon's block, which goes in front of it), asks the extension
  * whether the Block icon is on, and when it is adds the icon it answers to the column, as the Not
  * interested block does. That block is left as it was, so it still runs after this one and skips on
  * its own. Then the bridge the extension opens Instagram's own block sheet through is written.
@@ -132,12 +131,11 @@ internal fun BytecodePatchContext.addBlockButton(site: ReelButtonSite, found: No
         it.name == "blockRun" && AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == BLOCK_OBJECT &&
             it.parameterNames() == listOf(BLOCK_OBJECT, BLOCK_OBJECT, BLOCK_STRING, BLOCK_STRING)
     } ?: throw PatchException("$BLOCK_PATCH: $BLOCK_TYPE has no static blockRun(Object, Object, String, String)")
-    val ascending = site.sites.sortedBy { it.at }
-    // Each place before this one already gained the Download block and the Not interested one.
-    val starts = ascending.mapIndexed { rank, place -> place to place.at + (DOWNLOAD_BLOCK + NOT_INTERESTED_BLOCK) * rank }
+    // In front of the first block at each place: Not interested's, or the Interested one in front of it (#1002).
+    val starts = findPlayerIconStarts(site, BLOCK_TYPE, "Block")
     for ((_, start) in starts) {
         val first = render.implementation?.instructions?.elementAtOrNull(start)
-        if ((first as? ReferenceInstruction)?.reference.toString() != NOT_INTERESTED_ON) {
+        if ((first as? ReferenceInstruction)?.reference.toString() !in setOf(NOT_INTERESTED_ON, INTERESTED_ON)) {
             throw PatchException("$BLOCK_PATCH: the Not interested button's block isn't where the Block button goes in $start")
         }
     }

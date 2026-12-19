@@ -33,11 +33,13 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  *   <li>A pinch pauses the story, and the pinch's end plays it on. The pinch ends when the first finger
  *   lifts, while the other one still counts as dragging the story down, and the last finger's lift
  *   plays the story on only after a tap, not after a gesture the viewer's swipe handling took.</li>
- *   <li>Double tap to skip on stories and the middle tap's play on make the same resume.</li>
+ *   <li>Double tap to skip on stories and the middle tap's play on make the same resume, as does Tap a
+ *   shared reel to pause's (#1067).</li>
  * </ul>
  *
  * <p>So each of those arms a look ({@link #expect} for HushGram's own resumes, {@link #paused} with
- * the pinch's reason for Instagram's pinch). Once no finger is down, the look reads the video's place
+ * the pinch's reason for Instagram's pinch, {@link #pinchKept} for a pinch Keep stories playing while
+ * zooming played on in place of that pause, #1012). Once no finger is down, the look reads the video's place
  * twice, {@link #CHECK_MS} apart, and a video that didn't move gets the viewer's own resume once more,
  * which still says no while any of Instagram's reasons to hold the story stands. Any other pause after
  * the look was armed (a finger landing, a press and hold, the middle tap's pause, a sheet) ends it, as
@@ -48,8 +50,8 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  * Instagram screen. In a build without it, a pinch isn't looked at, since its fingers stay down for as
  * long as the zoom lasts; HushGram's own resumes come after a finger lifts, so they still are.
  *
- * <p>It runs only while Seek bar on stories, Tap the middle to pause, Double tap to skip on stories
- * or Keep stories playing while zooming is on, so with every story switch off Instagram's stories are
+ * <p>It runs only while Seek bar on stories, Tap the middle to pause, Tap a shared reel to pause,
+ * Double tap to skip on stories or Keep stories playing while zooming is on, so with every story switch off Instagram's stories are
  * left as Instagram has them. Never throws.
  */
 public final class StoryStuckHold {
@@ -70,6 +72,9 @@ public final class StoryStuckHold {
     /** The look armed now, or null. Main thread only. */
     @Nullable private static Look look;
 
+    /** The viewer the last pause went through, which a kept pinch looks at. */
+    private static WeakReference<Object> lastViewer = new WeakReference<>(null);
+
     private StoryStuckHold() {
     }
 
@@ -79,10 +84,12 @@ public final class StoryStuckHold {
      */
     public static void paused(Object viewer, String reason) {
         try {
+            if (viewer != null) lastViewer = new WeakReference<>(viewer);
             if (StoryZoomPlay.PINCH.equals(reason)) {
                 if (!wanted() || fingersDown() == null) return;
                 // The pinch's end plays the story on, whatever paused it before.
                 StoryTaps.playedOn(viewer);
+                StoryZoomPlay.pinchPaused();
                 arm(viewer, "pinch");
             } else {
                 end();
@@ -102,6 +109,23 @@ public final class StoryStuckHold {
         }
     }
 
+    /**
+     * Keep stories playing while zooming skipped a pinch's pause and asked the viewer to play on in
+     * its place (#1012). Arms a look at the viewer the pinch's first finger paused, as the pinch's own
+     * pause would have, so a resume one of Instagram's checks turned down still plays the story once
+     * the fingers lift. Never throws.
+     */
+    static void pinchKept() {
+        try {
+            Object viewer = lastViewer.get();
+            if (viewer == null || !wanted() || fingersDown() == null) return;
+            StoryTaps.playedOn(viewer);
+            arm(viewer, "kept pinch");
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.STORY_SEEK_BAR, HOOK, failure);
+        }
+    }
+
     /** The viewer went away: nothing it armed may play a story now. */
     static void left(Object viewer) {
         Look armed = look;
@@ -111,12 +135,13 @@ public final class StoryStuckHold {
     /** Whether any story switch that pauses, seeks or zooms a story is on, HushGram not paused, the settings read. */
     static boolean wanted() {
         return Utils.settingsReady() && (Settings.STORY_SEEK_BAR.get() || Settings.STORY_MIDDLE_TAP_PAUSE.get()
-                || Settings.STORY_DOUBLE_TAP_SKIP.get() || Settings.KEEP_STORIES_PLAYING_ON_ZOOM.get());
+                || Settings.STORY_REEL_SHARE_PAUSE.get() || Settings.STORY_DOUBLE_TAP_SKIP.get()
+                || Settings.KEEP_STORIES_PLAYING_ON_ZOOM.get());
     }
 
     /** True while a finger is on the screen, false while none is, null when nothing can tell. */
     @Nullable
-    private static Boolean fingersDown() {
+    static Boolean fingersDown() {
         Boolean forTests = fingersForTests;
         if (forTests != null) return forTests;
         if (!TapClock.heard()) return null;
@@ -205,5 +230,6 @@ public final class StoryStuckHold {
     static void resetForTests() {
         end();
         fingersForTests = null;
+        lastViewer = new WeakReference<>(null);
     }
 }

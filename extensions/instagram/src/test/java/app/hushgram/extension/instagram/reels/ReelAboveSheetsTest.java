@@ -37,9 +37,9 @@ import app.hushgram.extension.shared.settings.PauseForTests;
  * Keep the reel above other sheets (#939): a reel's Likes and plays list, More menu and Share sheet
  * get the comments' media-pinned set up, with the listener and tap handler of the clips viewer whose
  * buttons the hide, the More helper or the share opener hand over, and the Share sheet takes its
- * bottom sheet route for it. The More menu also stops at the comments' height, and its listener's
- * pause check is told the reel stays playing. Off, paused, unpatched or failing, every sheet is
- * Instagram's.
+ * bottom sheet route for it. The More menu also opens as a half sheet that drags up to the whole
+ * screen, and its listener's pause check is told the reel stays playing. Off, paused, unpatched or
+ * failing, every sheet is Instagram's.
  */
 @RunWith(RobolectricTestRunner.class)
 public class ReelAboveSheetsTest {
@@ -208,9 +208,11 @@ public class ReelAboveSheetsTest {
     @Test
     public void theMoreMenuOpensUnderTheReelWithTheHelpersViewer() {
         openMore();
-        assertEquals(List.of("pin " + ReelAboveSheets.HEIGHT, "cap " + ReelAboveSheets.HEIGHT), pins.calls);
+        // Opens at the comments' height and can still be dragged up to the whole screen, since the
+        // menu's rows don't scroll inside a sheet stopped there and the last ones were out of reach (#1060).
+        assertEquals(List.of("pin " + ReelAboveSheets.HEIGHT, "cap 1.0"), pins.calls);
         assertEquals("the menu's builder gets the viewer's tap handler and listener", viewersSetUp(), pins.handed);
-        assertEquals("and stops at the comments' height", List.of(pins.builder), pins.capped);
+        assertEquals("and is sized by the screen, not its rows", List.of(pins.builder), pins.capped);
         String line = statusLine();
         assertNotNull(line);
         assertTrue(line, line.contains(ReelAboveSheets.MORE + " 1"));
@@ -252,10 +254,25 @@ public class ReelAboveSheetsTest {
     }
 
     @Test
+    public void aMoreMenuOpenedUnderTheReelGrowsNoHigherThanItOpens() {
+        assertEquals("no menu yet", 0.9, ReelAboveSheets.moreGrowing(pins.menu, 0.9), 0.0);
+        openMore();
+        assertEquals("a long menu fitting its rows", ReelAboveSheets.HEIGHT, ReelAboveSheets.moreGrowing(pins.menu, 0.9), 0.0);
+        assertEquals("the whole screen", ReelAboveSheets.HEIGHT, ReelAboveSheets.moreGrowing(pins.menu, 1.0), 0.0);
+        assertEquals("a short menu keeps its height", 0.4, ReelAboveSheets.moreGrowing(pins.menu, 0.4), 0.0);
+        assertEquals("put back to none", 0.0, ReelAboveSheets.moreGrowing(pins.menu, 0.0), 0.0);
+        assertEquals("another menu", 0.9, ReelAboveSheets.moreGrowing(new Object(), 0.9), 0.0);
+        assertEquals("no menu", 0.9, ReelAboveSheets.moreGrowing(null, 0.9), 0.0);
+
+        ReelAboveSheets.moreOpening(pins.menu, activity, new Object());
+        assertEquals("the latest menu didn't open under the reel", 0.9, ReelAboveSheets.moreGrowing(pins.menu, 0.9), 0.0);
+    }
+
+    @Test
     public void aMoreMenuWithItsOwnListenerKeepsItAndTheViewersGoesOnTheContainer() {
         pins.own = new Object();
         ReelAboveSheets.moreOpening(pins.menu, new ContextWrapper(new ContextWrapper(activity)), pins.helper);
-        assertEquals(List.of("pin " + ReelAboveSheets.HEIGHT, "add", "cap " + ReelAboveSheets.HEIGHT), pins.calls);
+        assertEquals(List.of("pin " + ReelAboveSheets.HEIGHT, "add", "cap 1.0"), pins.calls);
         assertEquals("the menu's own listener stays, and the viewer's goes on the container of the activity the context wraps",
                 Arrays.asList(pins.builder, pins.tap, null, activity, pins.listener), pins.handed);
     }
@@ -376,6 +393,7 @@ public class ReelAboveSheetsTest {
         openMore();
         Settings.REEL_ABOVE_SHEETS.save(false);
         assertEquals("a menu opened under the reel before the switch went off", 120, ReelAboveSheets.moreSheetTop(pins.helper, 120));
+        assertEquals("it grows as Instagram has it", 0.9, ReelAboveSheets.moreGrowing(pins.menu, 0.9), 0.0);
     }
 
     @Test
@@ -389,6 +407,7 @@ public class ReelAboveSheetsTest {
             assertEquals(reason.name(), 1, openShare(1));
             assertTrue(reason.name(), pins.calls.isEmpty());
             assertEquals(reason.name(), 120, ReelAboveSheets.moreSheetTop(pins.helper, 120));
+            assertEquals(reason.name(), 0.9, ReelAboveSheets.moreGrowing(pins.menu, 0.9), 0.0);
             PauseForTests.resume();
         }
         openLikes(pins.likesList);

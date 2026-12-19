@@ -5,7 +5,9 @@
 package app.hushgram.extension.instagram.stories;
 
 import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.graphics.Insets;
 import android.os.Build;
@@ -28,9 +30,11 @@ import java.util.WeakHashMap;
 
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
+import app.hushgram.extension.instagram.settings.SettingsStatus;
 import app.hushgram.extension.shared.Logger;
 import app.hushgram.extension.shared.ResourceIdCache;
 import app.hushgram.extension.shared.Utils;
+import app.hushgram.extension.shared.ViewWatcher;
 import app.hushgram.extension.shared.diagnostics.HookStatus;
 
 /**
@@ -61,7 +65,11 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  * card, or stack the name row, the progress bar and the card a set gap apart, with the card moved down
  * to end a gap over the seek bar's time or the reply box. A header whose bottom strip draws nothing
  * counts as off the card once all it draws is (#950), and every position is read as laid out, so a
- * viewer still zooming in from a story's ring gets the header where it ends up (#948).
+ * viewer still zooming in from a story's ring gets the header where it ends up (#948). When the black
+ * above the card is too short for the header, or for the parts and their gaps, the card shrinks about
+ * the middle of its top and moves down to keep its bottom, to no less than {@link #SMALLEST} of its
+ * size, so the name never sits on the story and the name row can go on top (#950, #957). The header
+ * shrinks with the card it sits in, so room and gaps over the card are counted in the card's own pixels.
  *
  * <p>Two more calls carry the header up there. The card, Instagram's RoundedCornerFrameLayout,
  * draws its children into a node clipped to its rounded box, so a header above the card never
@@ -94,6 +102,11 @@ public final class StoryButtonsRoom {
 
     static final String HOOK = "story buttons room";
 
+    /** The smallest a story card shrinks to make room for its header above it (#950, #957). */
+    static final float SMALLEST = 0.875f;
+    /** Pixels kept spare when working out how far a card shrinks, so rounding never leaves the header short. */
+    private static final int SLACK = 3;
+
     private static final ResourceIdCache IDS = new ResourceIdCache();
 
     /** Where the viewer's view comes from. Tests hand in their own. */
@@ -116,6 +129,10 @@ public final class StoryButtonsRoom {
     @Nullable
     private static Keeper current;
 
+    /** The keeper of each copy a ring opened a story with (#948), by the copy. Main thread only. */
+    private static final Map<View, Keeper> openings = new WeakHashMap<>();
+    private static volatile boolean registered;
+
     /** What tests say the system's bars cover at the window's top and bottom, in pixels, or -1 to read the window. */
     private static int barsTopForTests = -1;
     private static int barsBottomForTests = -1;
@@ -125,6 +142,7 @@ public final class StoryButtonsRoom {
     private static volatile boolean loggedDrawn;
     private static volatile boolean loggedTapped;
     private static volatile boolean loggedEven;
+    private static volatile boolean loggedShrunk;
 
     /**
      * Story cards whose header is up above them (#902), with how far above the card's top their
@@ -172,8 +190,97 @@ public final class StoryButtonsRoom {
                 view.addOnAttachStateChangeListener(keeper);
             }
             if (view.isAttachedToWindow()) keeper.listen(view);
+            // A switch turned on in HushGram settings, a dialog over the activity, is heard here.
+            Activity activity = activityOf(view.getContext());
+            if (activity != null) watch(activity);
         } catch (Throwable failure) {
             HookStatus.threw(FamilyNames.STORY_BUTTONS_ROOM, HOOK, failure);
+        }
+    }
+
+    @Nullable
+    private static Activity activityOf(Context context) {
+        for (int depth = 0; context instanceof ContextWrapper && depth < 8; depth++) {
+            if (context instanceof Activity) return (Activity) context;
+            context = ((ContextWrapper) context).getBaseContext();
+        }
+        return null;
+    }
+
+    /** Called as the application starts. Does nothing in a build without the patch. */
+    public static void install(Context context) {
+        try {
+            if (registered || !SettingsStatus.storyButtonsRoom() || !(context instanceof Application)) return;
+            registered = true;
+            ViewWatcher.onResumeAndPause((Application) context, StoryButtonsRoom::watch, StoryButtonsRoom::unwatch);
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.STORY_BUTTONS_ROOM, HOOK + " start", failure);
+        }
+    }
+
+    /** Looks out for the copy a ring opens a story with in [activity] while a switch is on (#948). Called as it resumes. */
+    static void watch(Activity activity) {
+        try {
+            if (switchedOn() && !ViewWatcher.joined(activity, OPENINGS)) ViewWatcher.join(activity, OPENINGS);
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.STORY_BUTTONS_ROOM, HOOK, failure);
+        }
+    }
+
+    static void unwatch(Activity activity) {
+        try {
+            ViewWatcher.leave(activity, OPENINGS);
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.STORY_BUTTONS_ROOM, HOOK, failure);
+        }
+    }
+
+    /**
+     * In each watched activity's frames (#948). A story opened from its ring is first drawn as a copy
+     * of its first page, added straight to the activity's content while the viewer zooms in, before
+     * the viewer exists (#618), so its header sat on the card and its buttons where Instagram put
+     * them until the viewer's own page took over and they jumped. Once the window was laid out, each
+     * new copy gets a keeper of its own, run once right there so that very frame draws it placed.
+     */
+    static final ViewWatcher.Member OPENINGS = new ViewWatcher.Member() {
+        @Override
+        public boolean wanted() {
+            return switchedOn();
+        }
+
+        @Override
+        public boolean preDraw(Activity owner, boolean laidOut) {
+            try {
+                if (!switchedOn()) {
+                    ViewWatcher.leave(owner, this);
+                    return false;
+                }
+                if (laidOut) keepOpenings(owner.findViewById(android.R.id.content));
+            } catch (Throwable failure) {
+                HookStatus.threw(FamilyNames.STORY_BUTTONS_ROOM, HOOK, failure);
+            }
+            return false;
+        }
+    };
+
+    /** Starts a keeper on each child of [content] that is a story's copy, and places it at once. */
+    static void keepOpenings(@Nullable View content) {
+        if (!(content instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) content;
+        // Hide the reply box on stories reports a build without it.
+        int reel = id(content, StoryReplyBox.OPENING);
+        if (reel == 0) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (openings.containsKey(child)
+                    || !StoryReplyBox.reaches(child, reel, StoryReplyBox.OPENING_DEPTH, new int[] {StoryReplyBox.OPENING_LOOK})) {
+                continue;
+            }
+            Keeper keeper = new Keeper(null, child);
+            openings.put(child, keeper);
+            child.addOnAttachStateChangeListener(keeper);
+            if (child.isAttachedToWindow()) keeper.listen(child);
+            keeper.onPreDraw();
         }
     }
 
@@ -349,11 +456,18 @@ public final class StoryButtonsRoom {
         return view.isClickable() && view.isEnabled() ? view : null;
     }
 
-    /** Whether [view]'s box in its window, where it's moved to, holds [x], [y]. */
+    /** Whether [view]'s box in its window, where it's moved to and at the size it's drawn, holds [x], [y]. */
     static boolean inBox(View view, float x, float y) {
         int[] at = new int[2];
         view.getLocationInWindow(at);
-        return x >= at[0] && x < at[0] + view.getWidth() && y >= at[1] && y < at[1] + view.getHeight();
+        // A shrunk story card draws the header in it smaller too (#950).
+        float wide = view.getWidth();
+        float high = view.getHeight();
+        for (View on = view; on != null; on = on.getParent() instanceof View ? (View) on.getParent() : null) {
+            wide *= on.getScaleX();
+            high *= on.getScaleY();
+        }
+        return x >= at[0] && x < at[0] + wide && y >= at[1] && y < at[1] + high;
     }
 
     /**
@@ -472,6 +586,8 @@ public final class StoryButtonsRoom {
         private final Map<View, Float> moved = new WeakHashMap<>();
         /** The views this keeper stopped clipping their insides so a header can draw above them (#902). */
         private final Map<ViewGroup, Boolean> unclipped = new WeakHashMap<>();
+        /** The story cards this keeper shrank and hasn't put back, with the scale it gave each (#950, #957). */
+        private final Map<View, Float> scaled = new WeakHashMap<>();
         @Nullable
         private ViewTreeObserver observer;
         private boolean stale = true;
@@ -518,6 +634,11 @@ public final class StoryButtonsRoom {
                 if (view != null && view.getTranslationY() == entry.getValue()) view.setTranslationY(0f);
             }
             moved.clear();
+            for (Map.Entry<View, Float> entry : new ArrayList<>(scaled.entrySet())) {
+                View view = entry.getKey();
+                if (view != null && view.getScaleY() == entry.getValue()) fullSize(view);
+            }
+            scaled.clear();
             clipAgain();
             letDownAll();
         }
@@ -553,7 +674,7 @@ public final class StoryButtonsRoom {
                 boolean below = keepsBelow();
                 boolean off = movesOff();
                 if (!below && !off) {
-                    if (!moved.isEmpty() || !unclipped.isEmpty()) restore();
+                    if (!moved.isEmpty() || !unclipped.isEmpty() || !scaled.isEmpty()) restore();
                     return true;
                 }
                 View view = root.get();
@@ -602,13 +723,28 @@ public final class StoryButtonsRoom {
                 int bottom = rowTop + down + StorySeekBar.emptyAbove(footer) - StorySeekBar.reserved(footer, gap) - gap;
                 shift = Math.max(0, bottom - (storyTop + media.getHeight()));
             }
-            int lowered = place(media, shift);
-            if (!loggedEven && lowered > 0) {
+            // A card leaving too little room above it for the header shrinks about the middle of its top,
+            // and moves down as far again to keep its bottom where it was going (#950, #957).
+            float wanted = off && storyTop != Integer.MIN_VALUE
+                    ? shrink(held, page, media, storyTop + media.getHeight() + shift, gap) : 1f;
+            float scale = scale(media, wanted);
+            int lowered = place(media, shift + Math.round(media.getHeight() * (1f - scale)));
+            if (scale < 1f && lowered == 0) {
+                // Instagram is sliding the card, so it gets its size back with its place.
+                scale = scale(media, 1f);
+            }
+            if (!loggedEven && gap > 0 && lowered > 0) {
                 loggedEven = true;
                 Logger.printDebug(() -> "Move story controls off the story: moved a story down " + lowered
                         + " px to even out the gaps");
             }
-            int up = off && storyTop != Integer.MIN_VALUE ? raise(held, page, media, storyTop, lowered, spacing, gap) : 0;
+            if (!loggedShrunk && scale < 1f) {
+                loggedShrunk = true;
+                int percent = Math.round(scale * 100f);
+                Logger.printDebug(() -> "Move story controls off the story: shrank a story to " + percent
+                        + "% to fit its header above it");
+            }
+            int up = off && storyTop != Integer.MIN_VALUE ? raise(held, page, media, storyTop, lowered, spacing, gap, scale) : 0;
             if (!logged && down > 0) {
                 logged = true;
                 Logger.printDebug(() -> "Keep story buttons below the story: moved a story's buttons down " + down + " px");
@@ -627,12 +763,112 @@ public final class StoryButtonsRoom {
         }
 
         /**
+         * How far the story card shrinks so its header comes off it whole (#950, #957): 1 with room
+         * enough, and never under {@link #SMALLEST}. The card keeps its bottom at [bottom], in the page's
+         * pixels, and the header stacks up from its top: with even gaps [gap] the name row and the
+         * progress bar a gap apart, a gap over the card and a gap under the system's bars, otherwise all
+         * the header draws. A header outside the card, or one that the card or a view in it clips, gains
+         * nothing from a smaller card, so it gets 1.
+         */
+        private float shrink(Page held, View page, View media, int bottom, int gap) {
+            View header = held.header.get();
+            if (header == null || header.getVisibility() != View.VISIBLE || header.getHeight() <= 0) return 1f;
+            int inCard = topIn(media, header);
+            if (inCard == Integer.MIN_VALUE || media.getHeight() <= 0) return 1f;
+            int ceiling = ceilingOverCard(header, media, barsTop(page));
+            if (ceiling == Integer.MIN_VALUE) return 1f;
+            int height = header.getHeight();
+            boolean bare = header.getBackground() == null;
+            int empty = bare ? Math.max(0, drawnTop(header)) : 0;
+            int drawn = bare ? drawnBottom(header) : height;
+            if (drawn <= 0 || drawn > height) drawn = height;
+            int clear = inCard + drawn;
+            if (clear <= 0) return 1f;
+            Parts parts = parts(held, header);
+            int need;
+            int gaps = 0;
+            if (gap > 0 && parts != null && bare) {
+                need = parts.rowBottom - parts.rowTop + parts.barBottom - parts.barTop;
+                gaps = 3 * gap;
+            } else {
+                need = clear - empty;
+            }
+            int room = bottom - (ceiling - restTop(page)) - gaps;
+            if (room >= media.getHeight() + need) return 1f;
+            float scale = (room - SLACK) / (float) (media.getHeight() + need);
+            return Math.max(SMALLEST, Math.min(1f, scale));
+        }
+
+        /**
+         * Shrinks [card] to [by] of its size about the middle of its top, or gives it its size back for
+         * 1, unless Instagram is scaling it. Answers the scale it has from this keeper now.
+         */
+        private float scale(View card, float by) {
+            Float mine = scaled.get(card);
+            float now = card.getScaleY();
+            if (now != 1f && (mine == null || now != mine)) {
+                // Instagram is scaling it, so it's Instagram's until it's back at full size.
+                scaled.remove(card);
+                return 1f;
+            }
+            if (by >= 1f) {
+                if (mine != null) {
+                    fullSize(card);
+                    scaled.remove(card);
+                }
+                return 1f;
+            }
+            card.setPivotX(card.getWidth() / 2f);
+            card.setPivotY(0f);
+            if (now != by || card.getScaleX() != by) {
+                card.setScaleX(by);
+                card.setScaleY(by);
+            }
+            scaled.put(card, by);
+            return by;
+        }
+
+        /** Gives [view] its full size and its default pivot back. */
+        private void fullSize(View view) {
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.resetPivot();
+        }
+
+        /**
+         * The highest spot in the window [header] in [card] could draw up to were the card smaller,
+         * read the way {@link #ceiling} reads it from the views around the card, or Integer.MIN_VALUE
+         * when the card or a view in it clips the header to its own box, so a smaller card gives the
+         * header no more room.
+         */
+        int ceilingOverCard(View header, View card, int barsTop) {
+            boolean outside = false;
+            for (ViewParent parent = header.getParent(); parent instanceof ViewGroup; parent = parent.getParent()) {
+                ViewGroup group = (ViewGroup) parent;
+                if (!outside) {
+                    if (group.getClipToOutline() || group.getClipBounds() != null
+                            || (group.getClipToPadding() && group.getPaddingTop() > 0)) {
+                        return Integer.MIN_VALUE;
+                    }
+                    outside = group == card;
+                    continue;
+                }
+                int top = restTop(group);
+                if (top <= barsTop) return barsTop;
+                if (group.getClipToOutline() || group.getClipBounds() != null) return top;
+                if (group.getClipToPadding() && group.getPaddingTop() > 0) return top + group.getPaddingTop();
+            }
+            return outside ? barsTop : Integer.MIN_VALUE;
+        }
+
+        /**
          * Moves the page's header up off the story into the space above it (#902), and when all of it
          * fits, puts the name row over the progress bar unless Progress bar above the name keeps
-         * Instagram's order. Answers how far up it went.
+         * Instagram's order. The card is drawn at [scale], and so is a header in it. Answers how far up
+         * it went, in the card's pixels.
          */
         private int raise(Page held, View page, View media, int storyTop, int shift, StoryControlsSpacing spacing,
-                          int gap) {
+                          int gap, float scale) {
             View header = held.header.get();
             if (header == null) return 0;
             int headerTop = topIn(page, header);
@@ -656,7 +892,10 @@ public final class StoryButtonsRoom {
             int cardAt = restTop(page) + storyTop + shift;
             List<ViewGroup> clipping = new ArrayList<>();
             int ceiling = ceiling(header, barsTop(page), clipping);
-            int room = cardAt - ceiling;
+            // A shrunk card draws the header in it smaller too, so the room over the card and the gap
+            // are counted in the card's own pixels (#957).
+            int room = (int) Math.floor((cardAt - ceiling) / scale);
+            gap = Math.round(gap / scale);
             Parts parts = parts(held, header);
             boolean nameOnTop = !Settings.STORY_PROGRESS_ABOVE_NAME.get();
             int up = lift(reach, room, empty);
@@ -664,8 +903,9 @@ public final class StoryButtonsRoom {
             if (spacing == StoryControlsSpacing.CENTERED && room >= drawn - empty) {
                 up = clear + (room - (drawn - empty)) / 2;
             } else if (gap > 0 && parts != null && bare
-                    && room >= parts.rowBottom - parts.rowTop + parts.barBottom - parts.barTop + 2 * gap) {
-                // The header's box ends on the card, and its parts stack up from there a gap apart.
+                    && room >= parts.rowBottom - parts.rowTop + parts.barBottom - parts.barTop + 3 * gap) {
+                // The header's box ends on the card, and its parts stack up from there a gap apart, the
+                // top one a gap under the system's bars at least.
                 up = reach;
                 even = true;
             }
@@ -689,10 +929,10 @@ public final class StoryButtonsRoom {
             }
             arrange(held, rowBy, barBy);
             if (went <= 0) return 0;
-            int headerAt = cardAt + reach - height - went;
-            int drawnFrom = headerAt + empty;
+            int headerAt = cardAt + Math.round((reach - height - went) * scale);
+            int drawnFrom = headerAt + Math.round(empty * scale);
             if (even) {
-                drawnFrom = headerAt + Math.min(parts.barTop + barBy, parts.rowTop + rowBy);
+                drawnFrom = headerAt + Math.round(Math.min(parts.barTop + barBy, parts.rowTop + rowBy) * scale);
                 // The parts may stack up past the header's own box.
                 if (drawnFrom < headerAt && header instanceof ViewGroup) unclip((ViewGroup) header);
             }
@@ -982,6 +1222,73 @@ public final class StoryButtonsRoom {
         return top;
     }
 
+    /**
+     * Where the story's header ends in [room], the view holding the story's [frame] on its page, as
+     * laid out (#1076): the bottom of what the header draws, in the room's pixels. Integer.MIN_VALUE
+     * when [room] isn't on a story page, the header isn't showing or it rides inside [frame].
+     */
+    public static int headerBottomIn(View room, View frame) {
+        View page = pageOf(room);
+        if (page == null) return Integer.MIN_VALUE;
+        int headerId = id(page, HEADER);
+        View header = headerId == 0 ? null : page.findViewById(headerId);
+        if (header == null || header.getVisibility() != View.VISIBLE || header.getHeight() <= 0
+                || within(header, frame)) return Integer.MIN_VALUE;
+        int headerTop = topIn(page, header);
+        int roomTop = topIn(page, room);
+        if (headerTop == Integer.MIN_VALUE || roomTop == Integer.MIN_VALUE) return Integer.MIN_VALUE;
+        int drawn = header.getBackground() == null ? drawnBottom(header) : header.getHeight();
+        if (drawn <= 0 || drawn > header.getHeight()) drawn = header.getHeight();
+        return headerTop + drawn - roomTop;
+    }
+
+    /**
+     * Where the story's reply box row starts in [room], the view holding the story's [frame], as laid
+     * out, when it shows (#1076), in the room's pixels. Integer.MAX_VALUE when it's hidden, rides inside
+     * [frame] or [room] isn't on a story page.
+     */
+    public static int footerTopIn(View room, View frame) {
+        View page = pageOf(room);
+        if (page == null) return Integer.MAX_VALUE;
+        int footerId = id(page, FOOTER);
+        View footer = footerId == 0 ? null : page.findViewById(footerId);
+        if (footer == null || !footer.isShown() || footer.getHeight() <= 0 || within(footer, frame)) return Integer.MAX_VALUE;
+        int footerTop = topIn(page, footer);
+        int roomTop = topIn(page, room);
+        if (footerTop == Integer.MIN_VALUE || roomTop == Integer.MIN_VALUE) return Integer.MAX_VALUE;
+        return footerTop - roomTop;
+    }
+
+    /** Whether [view] is [group] or inside it. */
+    private static boolean within(View view, View group) {
+        for (View at = view; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
+            if (at == group) return true;
+        }
+        return false;
+    }
+
+    /** How much of [room]'s bottom the system's bars at the bottom of the window cover, as laid out (#1076). */
+    public static int barsOver(View room) {
+        int top = 0;
+        View at = room;
+        while (at.getParent() instanceof View) {
+            top += at.getTop();
+            at = (View) at.getParent();
+        }
+        return Math.max(0, top + room.getHeight() - (at.getHeight() - barsBottom(room)));
+    }
+
+    /** The story page [view] is on, or null. */
+    @Nullable
+    private static View pageOf(View view) {
+        int pageId = id(view, PAGE);
+        if (pageId == 0) return null;
+        for (View at = view; at != null; at = at.getParent() instanceof View ? (View) at.getParent() : null) {
+            if (at.getId() == pageId) return at;
+        }
+        return null;
+    }
+
     private static void report(int id, String name) {
         if (id == 0) HookStatus.missingViewId(FamilyNames.STORY_BUTTONS_ROOM, name);
         else HookStatus.recoveredViewId(FamilyNames.STORY_BUTTONS_ROOM, name);
@@ -992,7 +1299,7 @@ public final class StoryButtonsRoom {
     }
 
     /** Lets go of the keeper without putting anything back, and forgets the ids, the reader and the bars. */
-    static void resetForTests() {
+    public static void resetForTests() {
         Keeper keeper = current;
         current = null;
         if (keeper != null) {
@@ -1000,6 +1307,10 @@ public final class StoryButtonsRoom {
             View view = keeper.root.get();
             if (view != null) view.removeOnAttachStateChangeListener(keeper);
         }
+        for (Keeper opening : new ArrayList<>(openings.values())) {
+            if (opening != null) opening.stop();
+        }
+        openings.clear();
         IDS.clear();
         reader = PATCHED;
         logged = false;
@@ -1007,6 +1318,7 @@ public final class StoryButtonsRoom {
         loggedDrawn = false;
         loggedTapped = false;
         loggedEven = false;
+        loggedShrunk = false;
         ABOVE.clear();
         LIFTED.clear();
         ownPass = null;
@@ -1025,16 +1337,20 @@ public final class StoryButtonsRoom {
         reader = stand;
     }
 
-    static void putIdForTests(Context context, String name, int id) {
+    public static void putIdForTests(Context context, String name, int id) {
         IDS.putForTests(Utils.resourcePackage(context), name, id);
     }
 
-    static void barsForTests(int top, int bottom) {
+    public static void barsForTests(int top, int bottom) {
         barsTopForTests = top;
         barsBottomForTests = bottom;
     }
 
     static boolean keptForTests() {
         return current != null;
+    }
+
+    static int openingsForTests() {
+        return openings.size();
     }
 }

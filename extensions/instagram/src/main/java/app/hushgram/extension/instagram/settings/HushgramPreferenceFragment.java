@@ -267,6 +267,12 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     /** If your account gets suspended, the section above Support HushGram, and its link's key. */
     static final String SUSPENDED_KEY = "hushgram_if_suspended";
     static final String SUSPENDED_HELP_KEY = "hushgram_if_suspended_help";
+    /**
+     * Settings Meta can see (#1094): the row over If your account gets suspended that opens a page of
+     * every switch with the red "!", and that page's heading. The row shows only when there's one.
+     */
+    static final String META_PAGE_KEY = "hushgram_meta_sees_page";
+    static final String META_SECTION_KEY = "hushgram_meta_sees_section";
     /** Instagram's help page on a suspended or disabled account and how to appeal. */
     static final String SUSPENDED_HELP_URL = "https://help.instagram.com/366993040048856";
     static final String SUSPENDED_HELP_ADDRESS = SUSPENDED_HELP_URL.substring(SUSPENDED_HELP_URL.indexOf("://") + 3);
@@ -290,6 +296,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     static final int DATE_IN_NAME_ORDER = -27;
     static final int IMPORT_ORDER = -26;
     static final int UNDO_ORDER = -25;
+    static final int RESET_ALL_ORDER = -24;
+    static final String RESET_ALL_ROW_KEY = "hushgram_reset_all_settings";
     /** The list switch under Search, for the long list (#970). */
     private static final int VIEW_TOGGLE_ORDER = -45;
     /**
@@ -303,6 +311,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     private static final int BOTTOM_GRID_TOGGLE_ORDER = Integer.MAX_VALUE / 2 - 7;
     private static final int BOTTOM_EXPORT_ORDER = Integer.MAX_VALUE / 2 - 5;
     private static final int BOTTOM_IMPORT_ORDER = Integer.MAX_VALUE / 2 - 4;
+    /** Settings Meta can see, between Import and If your account gets suspended (#1094). */
+    private static final int META_ORDER = Integer.MAX_VALUE / 2 - 3;
     static final String CLEAR_MEDIA_CACHE_NOW = "hushgram_clear_media_cache_now";
     static final String CLEAR_DOWNLOAD_HISTORY = "hushgram_clear_download_history";
     /** The row listing who left your Followers list, and the row that forgets them. */
@@ -384,6 +394,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     };
     @Nullable Row importConfiguration;
     @Nullable Row undoConfiguration;
+    @Nullable Row resetAllConfiguration;
     /** Lock these settings (#301), and the rows it greyed out while the settings are locked. */
     @Nullable Row settingsLock;
     private final Set<Preference> lockedRows = new HashSet<>();
@@ -458,6 +469,17 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     private final List<Preference> suspendedRows = new ArrayList<>();
     /** Whether a tap has opened it. */
     private boolean suspendedOpen;
+    /**
+     * Settings Meta can see (#1094): its row on the home page, and the heading of its page, which
+     * holds the marked rows themselves while it shows. Kept apart from the categories, like the
+     * section above, so it's never a tile or a chip.
+     */
+    @Nullable private Row metaEntry;
+    @Nullable private Heading metaSection;
+    /** Whether that page shows. */
+    private boolean metaShown;
+    /** The orders the rows on that page had in their own categories, put back as they leave it. */
+    private final Map<Preference, Integer> metaOrders = new HashMap<>();
     @Nullable private String restoredCategory;
     private int restoredPosition = -1;
     private int restoredTop;
@@ -644,7 +666,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         if (newPinOwner.get() == this) PinLock.closeNew();
         clearPositions = null;
         exportDiagnostics = null;
-        exportConfiguration = importConfiguration = undoConfiguration = null;
+        exportConfiguration = importConfiguration = undoConfiguration = resetAllConfiguration = null;
         recovery = null;
         interruptedSaves = null;
         SettingsNavigation.Node leaving = navigation.find(lastCategory);
@@ -839,6 +861,10 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                 if (Settings.SWIPE_SAVED_REELS.key.equals(key)) {
                     aliases.append(' ').append(L10n.t("Saved")).append(" saved collection collections bookmark");
                 }
+                // Instagram's Likes page sits in Your activity (#1143).
+                if (Settings.SWIPE_LIKED_REELS.key.equals(key)) {
+                    aliases.append(' ').append(L10n.t("Likes")).append(" liked likes like heart activity");
+                }
                 // Instagram's Saved page is the bookmark, and it holds the collections (discussion #988).
                 if (Settings.SAVED_TAB_TARGET.key.equals(key)) {
                     aliases.append(' ').append(L10n.t("Saved")).append(" saved collection collections bookmark bookmarks");
@@ -896,7 +922,9 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                             || Settings.FEED_SEEK_TIME.key.equals(key) || Settings.FEED_SEEK_TIME_LEFT.key.equals(key)
                             || Settings.FEED_SEEK_TIME_UNDER_TAGS.key.equals(key)
                             || Settings.FEED_SEEK_TIME_TOP.key.equals(key)
-                            || Settings.FEED_HIDE_COUNTDOWN.key.equals(key));
+                            || Settings.FEED_HIDE_COUNTDOWN.key.equals(key)
+                            || Settings.FEED_SEEK_SKIP_MUSIC_PHOTOS.key.equals(key) || Settings.SEEK_PREVIEW.key.equals(key)
+                            || Settings.FEED_SEEK_BAR_ON_EDGE.key.equals(key) || Settings.FEED_SKIP_ARROWS.key.equals(key));
                     belongs |= family == PatchFamily.REEL_DOUBLE_TAP_SKIP
                             && Settings.DOUBLE_TAP_SKIP_REELS_SECONDS.key.equals(key);
                     belongs |= family == PatchFamily.REEL_SEEK_BAR && Settings.REEL_SEEK_GESTURE_GAP.key.equals(key);
@@ -915,7 +943,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                     belongs |= family == PatchFamily.REEL_POST_TIME && (Settings.REEL_POST_TIME_SECONDS.key.equals(key)
                             || Settings.REEL_POST_TIME_AGO.key.equals(key));
                     belongs |= family == PatchFamily.FRIENDSHIP_STATUS && Settings.FOLLOW_LABEL_PLACE.key.equals(key);
-                    belongs |= family == PatchFamily.FULL_SCREEN_BARS && Settings.FULL_SCREEN_HIDES.key.equals(key);
+                    belongs |= family == PatchFamily.FULL_SCREEN_BARS && (Settings.FULL_SCREEN_HIDES.key.equals(key)
+                            || Settings.REEL_TAB_BAR_GAP.key.equals(key));
                     belongs |= family == PatchFamily.STORY_REPLY_BOX && Settings.STORY_COMMENT_LINE.key.equals(key);
                     belongs |= family == PatchFamily.STORY_BUTTONS_ROOM && Settings.STORY_CONTROLS_SPACING.key.equals(key);
                     belongs |= family == PatchFamily.GLASS_TAB_BAR && (Settings.GLASS_TAB_BAR_HAPTIC_STYLE.key.equals(key)
@@ -928,6 +957,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                             || Settings.GLASS_TAB_BAR_TINT.key.equals(key) || Settings.GLASS_TAB_BAR_TINT_CUSTOM.key.equals(key)
                             || Settings.GLASS_TAB_BAR_SIDE_MARGIN.key.equals(key)
                             || Settings.GLASS_TAB_BAR_SATURATION.key.equals(key));
+                    belongs |= family == PatchFamily.SHARED_POST_LOOK && Settings.IOS_SHARED_POST_SHADOW.key.equals(key);
                     belongs |= family == PatchFamily.GLASS_CHAT && (Settings.GLASS_CHAT_TOP_BAR_OPACITY.key.equals(key)
                             || Settings.GLASS_CHAT_BOX_OPACITY.key.equals(key));
                     belongs |= family == PatchFamily.VIDEO_DOWNLOAD && (Settings.HOLD_TO_DOWNLOAD.key.equals(key)
@@ -938,9 +968,11 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.FEED_DOWNLOAD_ALL_PAGES.key.equals(key);
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.REEL_DOWNLOAD_BUTTON_ASKS.key.equals(key);
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.REEL_NOT_INTERESTED_BUTTON.key.equals(key);
+                    belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.REEL_INTERESTED_BUTTON.key.equals(key);
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.REEL_BLOCK_BUTTON.key.equals(key);
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.TEXT_BUTTON_ON_REELS.key.equals(key);
                     belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.WHOLE_REEL_IN_REEL_MENU.key.equals(key);
+                    belongs |= family == PatchFamily.REEL_DOWNLOAD && Settings.REEL_DONT_SUGGEST.key.equals(key);
                     belongs |= (family == PatchFamily.STORY_DOWNLOAD || family == PatchFamily.FULL_SCREEN_BARS)
                             && Settings.WHOLE_STORY_IN_STORY_MENU.key.equals(key);
                     belongs |= (family == PatchFamily.REEL_DOWNLOAD || family == PatchFamily.KEEP_REEL_SPEED)
@@ -1097,6 +1129,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         }
         // After the categories are walked, so it isn't taken for one of them.
         suspended = suspendedSection(context, screen);
+        buildMetaPage(context);
         // After every row is known: a first open counts them all as seen, so a fresh install has no dots.
         NewRowDots.start(context, searchableRows);
         navigation.build(context, searchableRows, this::openPage,
@@ -1132,6 +1165,16 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         shownGroup = group;
         filterSettings();
     }
+
+    /** The category page currently open in our navigation, for upstream compatibility helpers. */
+    @Nullable
+    private PreferenceCategory shownPage() {
+        SettingsNavigation.Node page = navigation.find(lastCategory);
+        return page == null ? null : page.category;
+    }
+
+    /** Upstream Meta-page scroll restoration is not used by our single-page navigation. */
+    private void backToOverview(@Nullable Row entry) { }
 
     private void toggleCategory(PreferenceCategory group) {
         SettingsNavigation.Node page = navigation.find(group.getKey());
@@ -1773,6 +1816,10 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                 return L10n.t("Block");
             case "HIDE_ACCOUNT":
                 return L10n.t("Hide posts from this account");
+            case "AI_INFO":
+                return L10n.t("AI info");
+            case "META_AI":
+                return L10n.t("Meta AI rows");
             case "STORY_LOOP":
                 return L10n.t("Loop this story");
             case "PRIORITY":
@@ -2622,8 +2669,15 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         switch (state) {
             case LOCKED:
                 row.setTitle(L10n.t("Ask to unlock"));
-                row.setSummary(L10n.f("These settings are locked. Tap to start the %1$s wait, then they open for 10 minutes.",
-                        waitName(SettingsLock.hours())));
+                SettingsLock.Unlock unlock = SettingsLock.unlock();
+                if (unlock == SettingsLock.Unlock.PHONE_LOCK) {
+                    row.setSummary(L10n.t("These settings are locked. Tap to unlock them with your fingerprint, face or phone lock."));
+                } else if (unlock == SettingsLock.Unlock.PIN) {
+                    row.setSummary(L10n.t("These settings are locked. Tap to unlock them with your PIN."));
+                } else {
+                    row.setSummary(L10n.f("These settings are locked. Tap to start the %1$s wait, then they open for 10 minutes.",
+                            waitName(SettingsLock.hours())));
+                }
                 break;
             case WAITING:
                 row.setTitle(L10n.t("Unlock asked"));
@@ -2637,8 +2691,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                 break;
             default:
                 row.setTitle(L10n.t("Lock these settings"));
-                row.setSummary(L10n.t("Pick a wait from 1 to 72 hours. Locked, nothing here changes until you "
-                        + "ask to unlock and the wait is over."));
+                row.setSummary(L10n.t("Pick a wait from 1 to 72 hours, your phone lock or a HushGram PIN. Locked, "
+                        + "nothing here changes until you unlock these settings."));
         }
         // Ask to unlock acts at once. Otherwise a tap opens a choice: the waits, or stopping one.
         row.actsAtOnce = state == SettingsLock.State.LOCKED;
@@ -2669,17 +2723,21 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     }
 
     /**
-     * A tap on the lock's row. Off or open, it offers the waits (and while open, turning the lock
-     * off). Locked, it starts the wait. Waiting, it says when the settings open and offers to stop
-     * the wait, which keeps them locked.
+     * A tap on the lock's row. Off or open, it offers the waits, the phone's lock and the HushGram
+     * PIN (discussion #1085), with the lock's own choice marked (and while open, turning the lock
+     * off). Locked, it asks the phone's lock or the PIN when the lock opens that way, else starts the
+     * wait. Waiting, it says when the settings open and offers to stop the wait, which keeps them
+     * locked.
      */
     void tapLock() {
         Context context = getContext();
         if (context == null) return;
         SettingsLock.State state = SettingsLock.state();
         if (state == SettingsLock.State.LOCKED) {
-            if (SettingsLock.ask()) Utils.showToastLong(L10n.f("These settings open at %1$s, for 10 minutes.", lockTime(context)));
-            else changeFailed();
+            if (!askToOpen(getActivity())) {
+                if (SettingsLock.ask()) Utils.showToastLong(L10n.f("These settings open at %1$s, for 10 minutes.", lockTime(context)));
+                else changeFailed();
+            }
             showLock();
             return;
         }
@@ -2697,22 +2755,77 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         }
         boolean open = state == SettingsLock.State.OPEN;
         int[] waits = SettingsLock.WAITS;
-        CharSequence[] names = new CharSequence[waits.length + (open ? 1 : 0)];
+        int phoneLock = waits.length;
+        int pin = waits.length + 1;
+        CharSequence[] names = new CharSequence[waits.length + 2 + (open ? 1 : 0)];
         for (int i = 0; i < waits.length; i++) names[i] = waitName(waits[i]);
-        if (open) names[waits.length] = L10n.t("Turn the lock off");
+        names[phoneLock] = L10n.t("Phone lock");
+        names[pin] = L10n.t("HushGram PIN");
+        if (open) names[pin + 1] = L10n.t("Turn the lock off");
         show(new AlertDialog.Builder(themed(context))
                 .setTitle(L10n.t("Lock these settings"))
-                .setItems(names, (shown, which) -> {
-                    if (which < waits.length) {
-                        if (SettingsLock.lock(waits[which])) Utils.showToastLong(L10n.t("Settings locked"));
-                        else if (SettingsLock.locked()) sayLocked();
-                        else changeFailed();
-                    } else if (SettingsLock.off()) {
-                        Utils.showToastLong(L10n.t("Lock turned off"));
-                    } else changeFailed();
+                .setSingleChoiceItems(names, open ? lockChoice() : -1, (shown, which) -> {
+                    shown.dismiss();
+                    if (which == pin && !PinLock.isSet()) {
+                        // The PIN to open them with is set first. Cancel it and nothing locks.
+                        Activity activity = getActivity();
+                        if (activity == null) return;
+                        PinLock.promptNew(activity, saved -> {
+                            if (saved) lockWith(0, SettingsLock.Unlock.PIN);
+                            showLock();
+                        });
+                        return;
+                    }
+                    if (which < waits.length) lockWith(waits[which], SettingsLock.Unlock.WAIT);
+                    else if (which == phoneLock) lockWith(0, SettingsLock.Unlock.PHONE_LOCK);
+                    else if (which == pin) lockWith(0, SettingsLock.Unlock.PIN);
+                    else if (SettingsLock.off()) Utils.showToastLong(L10n.t("Lock turned off"));
+                    else changeFailed();
                     showLock();
                 })
                 .setNegativeButton(L10n.t("Cancel"), null), false);
+    }
+
+    /** The place of the lock's own choice in the lock's list: its wait, then the phone's lock, then the PIN. */
+    private static int lockChoice() {
+        switch (SettingsLock.unlock()) {
+            case PHONE_LOCK:
+                return SettingsLock.WAITS.length;
+            case PIN:
+                return SettingsLock.WAITS.length + 1;
+            default:
+                for (int i = 0; i < SettingsLock.WAITS.length; i++) {
+                    if (SettingsLock.WAITS[i] == SettingsLock.hours()) return i;
+                }
+                return -1;
+        }
+    }
+
+    private static void lockWith(int hours, SettingsLock.Unlock unlock) {
+        if (SettingsLock.lock(hours, unlock)) Utils.showToastLong(L10n.t("Settings locked"));
+        else if (SettingsLock.locked()) sayLocked();
+        else changeFailed();
+    }
+
+    /**
+     * Asks the phone's lock or the HushGram PIN when the lock opens that way, and opens the settings
+     * on a yes. Answers false, asking nothing, when the lock opens with the wait, or the phone has no
+     * screen lock or no PIN is set, so the wait starts instead.
+     */
+    private boolean askToOpen(@Nullable Activity activity) {
+        SettingsLock.Unlock unlock = SettingsLock.unlock();
+        if (activity == null || unlock == SettingsLock.Unlock.WAIT) return false;
+        Runnable opened = () -> {
+            if (SettingsLock.openNow()) Utils.showToastLong(L10n.t("Settings are open"));
+            else changeFailed();
+            showLock();
+        };
+        if (unlock == SettingsLock.Unlock.PIN) {
+            if (!PinLock.isSet()) return false;
+            PinLock.ask(activity, opened, () -> { });
+            return true;
+        }
+        return MessagesLock.askForSettings(activity, opened, () -> { });
     }
 
     /** Says why a change didn't happen while the settings are locked. */
@@ -2826,6 +2939,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
             if (state != null) exportDiagnostics.setSummary(state.message);
         }
         if (importConfiguration != null) importConfiguration.setEnabled(!busy);
+        if (resetAllConfiguration != null) resetAllConfiguration.setEnabled(!busy);
         if (importConfiguration != null && importFeedback != null) importConfiguration.setSummary(importFeedback);
         if (undoConfiguration != null) {
             Row row = undoConfiguration;
@@ -4125,6 +4239,66 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     }
 
     /**
+     * Reset all settings (#1091): every setting a backup carries goes back to its default at once,
+     * with no question, saved as one batch as an import is. Undo shows under the page, and the
+     * Undo row takes it back as it does an import.
+     */
+    void resetAllSettings() {
+        if (changingConfiguration || ExportStatus.CONFIGURATION.active() || getContext() == null || !allowMutation()) return;
+        // As an import does: a chat lock that came back asks for a new unlock first.
+        if (MessagesLock.locked()) {
+            Activity activity = getActivity();
+            if (activity != null) MessagesLock.confirmThen(activity, this::resetAllSettings);
+            return;
+        }
+        changingConfiguration = true;
+        showConfiguration();
+        if (!Utils.runOnBackgroundThread(() -> {
+            try {
+                ConfigurationBackup.Result result = ConfigurationBackup.resetAll(HushgramPreferenceFragment::asyncChangesAllowed);
+                long token = result.before.isEmpty() ? 0 : ConfigurationBackup.undoToken();
+                Utils.runOnMainThread(() -> resetAllSaved(result, token));
+            } catch (ConfigurationBackup.Held held) {
+                showImportFeedback(heldMessage());
+            } catch (Setting.BatchFailed failure) {
+                showImportFeedback(failure.restored
+                        ? L10n.t("Couldn't save the settings. The previous values were restored.")
+                        : L10n.t("Couldn't save or fully restore the settings. Check the shown values and try Undo."));
+            } catch (Exception failure) {
+                Logger.printInfo(() -> "Reset all settings couldn't save", failure);
+                Utils.showToastLong(L10n.t("Couldn't finish that change. Showing what's saved."));
+            } finally { configurationFinished(); }
+        })) configurationQueueFull();
+    }
+
+    /** What a flip of the reset rows does besides saving, then Undo under the page. */
+    private void resetAllSaved(ConfigurationBackup.Result result, long token) {
+        for (var changed : result.before.entrySet()) noteRestartPending(changed.getKey(), changed.getValue());
+        if (result.before.isEmpty()) {
+            Utils.showToastShort(L10n.t("Every setting is already at its default."));
+            return;
+        }
+        String message = L10n.t("All settings are back to their defaults.");
+        if (!isAdded()) {
+            Utils.showToastShort(message);
+            return;
+        }
+        Context context = getContext();
+        if (context != null && result.before.containsKey(Settings.SETTINGS_SHORTCUT)) SettingsEntry.shortcutSwitchChanged(context);
+        if (result.before.containsKey(Settings.PROFILE_MENU_LONG_PRESS)) ProfileMenuPress.applyChoice();
+        updateUIToSettingValues();
+        applyLook();
+        showRestart();
+        SettingsDialog screen = getParentFragment() instanceof SettingsDialog ? (SettingsDialog) getParentFragment() : null;
+        if (screen == null) {
+            Utils.showToastShort(message);
+            return;
+        }
+        undoPage = shownPage();
+        screen.showUndo(message, () -> changeConfiguration(null, token));
+    }
+
+    /**
      * What an import or an Undo reports, before any restart note. Lock switches a HushGram PIN (or a
      * lock that came back) kept as they are get their own sentence: they're known settings, and
      * counting them as ones this version doesn't know hid why they didn't change. Skipped settings
@@ -4136,6 +4310,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
                 : result.skipped == 0 ? L10n.f("Imported %1$d settings.", result.applied)
                 : L10n.f("Imported %1$d settings. Skipped %2$d that this version doesn't know.", result.applied, result.skipped);
         if (!undo && result.profiles > 0) message += " " + L10n.f("Saved profiles added: %d.", result.profiles);
+        // A setting the file doesn't name went back to its default (#1091), so say why it moved.
+        if (!undo && result.reset > 0) message += " " + L10n.f("Put %1$d settings the file doesn't name back to their defaults.", result.reset);
         return result.held == 0 ? message
                 : message + " " + L10n.t("Lock switches stay as they are until you change them here.");
     }
@@ -4664,6 +4840,105 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         // Orders of their own, so a row a search added first doesn't stay ahead of the others.
         for (int i = 0; i < suspendedRows.size(); i++) suspendedRows.get(i).setOrder(i);
         return section;
+    }
+
+    /**
+     * Settings Meta can see (#1094): a row on the home page, over If your account gets suspended,
+     * and the page it opens. The page lists the switches {@link MetaSees} marks, the same rows as in
+     * their categories, moved there while it shows, each with its category's name under its red line.
+     */
+    private void buildMetaPage(Context context) {
+        Row entry = metaEntry = new Row(context);
+        entry.setKey(META_PAGE_KEY);
+        entry.setTitle(L10n.t("Settings Meta can see"));
+        entry.setSummary(L10n.t("Every switch with the red ! in one list, each with the category it's in."));
+        entry.setPersistent(false);
+        entry.setOrder(META_ORDER);
+        // MetaSees paints its red "!" over this as it binds.
+        mark(entry, SettingsIcons.PRIVACY);
+        entry.setOnPreferenceClickListener(tapped -> {
+            openMeta();
+            return true;
+        });
+        Heading section = metaSection = new Heading(context);
+        section.setKey(META_SECTION_KEY);
+        section.setTitle(L10n.t("Settings Meta can see"));
+        section.icon = SettingsIcons.PRIVACY;
+        section.setOrder(META_ORDER);
+    }
+
+    /** Whether any row the page builds is one {@link MetaSees} marks, so Settings Meta can see has something to list. */
+    private boolean anyMetaRow() {
+        for (List<Preference> rows : searchableRows.values()) {
+            for (Preference row : rows) if (MetaSees.marked(row)) return true;
+        }
+        return false;
+    }
+
+    /** Opens Settings Meta can see, remembering where the list was for Back. */
+    private void openMeta() {
+        if (metaSection == null || !searchText(searchQuery).trim().isEmpty()) return;
+        ListView list = listView();
+        View first = list == null ? null : list.getChildAt(0);
+        overviewPosition = list == null ? -1 : list.getFirstVisiblePosition();
+        overviewTop = first == null ? 0 : first.getTop() - list.getPaddingTop();
+        metaShown = true;
+        focusPage();
+        filterSettings();
+        if (list != null) list.post(() -> {
+            if (list == listView()) list.setSelection(0);
+        });
+    }
+
+    /** Back from Settings Meta can see: the list again, where it was. False when it doesn't show. */
+    private boolean closeMeta() {
+        if (!metaShown) return false;
+        metaShown = false;
+        focusPage();
+        filterSettings();
+        backToOverview(metaEntry);
+        return true;
+    }
+
+    /**
+     * Takes the rows on Settings Meta can see back to their own categories at the orders they had
+     * there, without the category's name under them. Before a search ranks them, which keeps the
+     * order a row has as it starts.
+     */
+    private void leaveMetaPage() {
+        if (metaOrders.isEmpty()) return;
+        for (Map.Entry<Preference, Integer> left : metaOrders.entrySet()) {
+            Preference row = left.getKey();
+            PreferenceGroup in = row.getParent();
+            if (in != null) in.removePreference(row);
+            row.setOrder(left.getValue());
+            MetaSees.placeIn(row, null);
+            // Its own category takes it back as filterSettings goes through the categories.
+            if (in != null && in != metaSection) in.addPreference(row);
+        }
+        metaOrders.clear();
+    }
+
+    /**
+     * Puts every marked row on Settings Meta can see, in the categories' order, each with the name of
+     * the category it comes from. A row already in its place stays, so nothing binds again for it.
+     */
+    private void fillMetaPage(Heading section) {
+        int at = 0;
+        for (Map.Entry<PreferenceCategory, List<Preference>> category : searchableRows.entrySet()) {
+            CharSequence where = category.getKey().getTitle();
+            for (Preference row : category.getValue()) {
+                if (!MetaSees.marked(row)) continue;
+                if (!metaOrders.containsKey(row)) metaOrders.put(row, row.getOrder());
+                MetaSees.placeIn(row, where);
+                int order = at++;
+                if (row.getParent() == section && row.getOrder() == order) continue;
+                PreferenceGroup from = row.getParent();
+                if (from != null) from.removePreference(row);
+                row.setOrder(order);
+                section.addPreference(row);
+            }
+        }
     }
 
     /** Opens or folds If your account gets suspended, keeping the row tapped where it was. */
@@ -7135,6 +7410,14 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         return row;
     }
 
+    /** How far a reel and its buttons keep above the tab bar, from a slider in dp, Space above the tab bar (#1092). */
+    static SliderRow reelTabBarGapRow(Context context) {
+        SliderRow row = new SliderRow(context, Settings.REEL_TAB_BAR_GAP, 2, L10n.t("%1$d dp"));
+        row.setTitle(L10n.t("Space above the tab bar"));
+        row.setText(String.valueOf(Settings.REEL_TAB_BAR_GAP.savedValue()));
+        return row;
+    }
+
     /** How far a double tap moves a video story, from a slider in seconds under Double tap to skip on stories (#887). */
     static SliderRow storySkipLengthRow(Context context) {
         SliderRow row = new SliderRow(context, Settings.STORY_DOUBLE_TAP_SKIP_SECONDS, 1, L10n.t("%1$d seconds"));
@@ -7160,15 +7443,17 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
     }
 
     /**
-     * The color the glass tab bar's pill is tinted (#875): Instagram's own, light, dark, AMOLED black, the phone's
-     * Material You accent, or a custom color typed in the row under it. Its values are the tints' own names.
+     * The color the glass tab bar's pill is tinted (#875): Instagram's own, light, dark, AMOLED black (frosted white in
+     * Instagram's light theme, #1001), the phone's Material You accent, or a custom color typed in the row under it.
+     * Its values are the tints' own names.
      */
     static GlassTintRow glassTintRow(Context context) {
         GlassTintRow row = new GlassTintRow(context, new String[] {
                 L10n.t("The glass takes Instagram's own colors, dark or light with its theme."),
                 L10n.t("Frosted white glass whatever Instagram's theme, with the tab icons dark on it."),
                 L10n.t("Dark gray glass whatever Instagram's theme, with the tab icons white on it."),
-                L10n.t("A black pill with no sheen, for AMOLED screens. A lower Tint intensity lets what's behind it show through."),
+                L10n.t("A black pill with no sheen, for AMOLED screens. In Instagram's light theme it turns frosted white. "
+                        + "A lower Tint intensity lets what's behind it show through."),
                 L10n.t("The glass takes the accent color Android picks from your wallpaper. Android 12 and newer. "
                         + "Older phones keep Instagram's colors."),
                 L10n.t("The glass takes the color you type under Custom tint color."),
@@ -7219,6 +7504,14 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         SliderRow row = new SliderRow(context, setting, 5, L10n.t("%1$d%%"));
         row.setTitle(title);
         row.setText(String.valueOf(setting.savedValue()));
+        return row;
+    }
+
+    /** How dark the shadows of a post shared to your story are, from a slider in percent of the iOS look (#968). */
+    static SliderRow sharedPostShadowRow(Context context) {
+        SliderRow row = new SliderRow(context, Settings.IOS_SHARED_POST_SHADOW, 10, L10n.t("%1$d%%"));
+        row.setTitle(L10n.t("Shadow strength"));
+        row.setText(String.valueOf(Settings.IOS_SHARED_POST_SHADOW.savedValue()));
         return row;
     }
 

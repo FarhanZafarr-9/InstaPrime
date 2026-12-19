@@ -12,6 +12,7 @@ import app.morphe.patches.instagram.feed.emptiedPageHeaderPatch
 import app.morphe.patches.instagram.feed.filterParsedFeedItems
 import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.instagram.misc.extension.classesCalling
+import app.morphe.patches.instagram.misc.extension.classesLoadingString
 import app.morphe.patches.instagram.misc.extension.classesHolding
 import app.morphe.patches.instagram.misc.extension.enableStatus
 import app.morphe.patches.instagram.misc.extension.instagramExtensionPatch
@@ -84,14 +85,17 @@ private const val VIEW = "Landroid/view/View;"
  * 0x81063c00111e3b, 0x8103e60006103b, 0x8103e4001b1031 and 0x811616000174d6, 453
  * 0x81066200111e66, 0x81040000061068, 0x8103fe001b105e and 0x81166400017394).
  */
-// 457 moved them from 456's 0x81062600111dbb, 0x8103d700060ff2, 0x8103d5001b0fe8 and 0x8115d5000176ef.
-internal val SEARCH_FLAGS = listOf(0x81061f00111db1L, 0x8103d200060febL, 0x8103d0001b0fe1L, 0x8115ab00017750L)
+// 458 moved them from 457's 0x81061f00111db1, 0x8103d200060feb, 0x8103d0001b0fe1 and 0x8115ab00017750.
+internal val SEARCH_FLAGS = listOf(0x81061700111d52L, 0x8103cf00060fbbL, 0x8103cd001b0fb1L, 0x81156c000177f3L)
 
 /** The Search tab's flag, which the search results page reads too (#152). */
 internal val RESULTS_FLAG = SEARCH_FLAGS[0]
 
 /** The search results page's two fragments, by the names Instagram's build keeps for them. */
 internal val RESULTS_PAGES = listOf("BaseSerpGridFragment", "CompositeSerpTabbedFragment")
+
+/** The name of the search results' own feed, which the results' content holds and the rest of the app doesn't. */
+internal const val RESULTS_CONTENT = "top_serp"
 
 /** What the results page's row builder keys Meta AI's summary rows with. It names neither fragment. */
 internal const val SUMMARY_ROWS = "hcm_sources_"
@@ -177,6 +181,12 @@ internal fun BytecodePatchContext.findSearchFlagReads(): List<FlagRead> = findFl
  * one's type anywhere, or its method loads [SUMMARY_ROWS] (the row builder), held or pooled. The other flags'
  * reads are answered where they are. Fails when either fragment doesn't read the flag, the row
  * builder doesn't, or nothing off the page does.
+ *
+ * The results' content keeps Instagram's answer too ([resultsContent]), #1068: on 457 the results'
+ * view model and the settings the results request is built with read the flag as well, and with
+ * those answered off while the page kept its answer, the page laid out Meta AI's summary while its
+ * sections were built without it, so a topic search showed only the Accounts row and the summary
+ * card.
  */
 internal fun BytecodePatchContext.searchFlagSites(reads: List<FlagRead>): List<FlagRead> {
     val (results, others) = reads.partition { it.flag == RESULTS_FLAG }
@@ -191,10 +201,36 @@ internal fun BytecodePatchContext.searchFlagSites(reads: List<FlagRead>): List<F
         val code = methodOf(site).implementation?.instructions?.toList().orEmpty()
         return code.indices.any { stringLoadedAt(code, it) == SUMMARY_ROWS }
     }
-    val (kept, answered) = sites.partition { it.type in onPage || buildsRows(it) }
+    val content = resultsContent(sites)
+    val (kept, answered) = sites.partition { it.type in onPage || buildsRows(it) || it in content }
     if (kept.none(::buildsRows)) refuse("the search results page's row builder doesn't read ${RESULTS_FLAG.toString(16)}")
     if (answered.isEmpty()) refuse("only the search results page reads ${RESULTS_FLAG.toString(16)}")
     return others + answered
+}
+
+/**
+ * The [sites] that are the search results' content: in a class that loads [RESULTS_CONTENT], held or
+ * pooled, or a method such a class calls, and so on from each class found, until no more turn up.
+ * The results request's settings are read through a call from the request's own class, which
+ * holds the feed's name, rather than in a class holding it.
+ */
+private fun BytecodePatchContext.resultsContent(sites: List<FlagRead>): Set<FlagRead> {
+    val content = classesLoadingString(RESULTS_CONTENT).mapTo(HashSet()) { it.type }
+    val found = HashSet<FlagRead>()
+    var grew = true
+    while (grew) {
+        grew = false
+        for (site in sites) {
+            if (site in found) continue
+            val inContent = site.type in content ||
+                classesCalling(site.type, site.name, site.parameters, site.returnType).any { it.type in content }
+            if (!inContent) continue
+            found += site
+            content += site.type
+            grew = true
+        }
+    }
+    return found
 }
 
 /** Passes each site's answer through MetaAi.searchFlag, right after its move-result. */

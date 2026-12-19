@@ -13,6 +13,7 @@ import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragme
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyViewersRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.onFlip;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.priorityAccountsRow;
+import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.sharedPostShadowRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyBarRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyButtonsPlaceRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyCommentLineRow;
@@ -125,6 +126,9 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.HIDE_OTHER_STORY_RINGS, L10n.t("Hide rings outside the stories row"),
                     L10n.t("Takes the story and live rings off profile pictures on posts, comments, reels and "
                             + "profiles. The pictures stay, and so do the rings in the stories row.")));
+            stories.add(toggle(context, Settings.HIDE_HIGHLIGHT_RINGS, L10n.t("Hide highlight rings"),
+                    L10n.t("Draws the highlights on profiles without a ring, so a new story in one doesn't color it. "
+                            + "The covers stay.")));
         }
         if (build.contains(PatchFamily.SAVED_STORY_RINGS)) {
             stories.add(toggle(context, Settings.SAVED_STORY_RINGS, L10n.t("Story rings on saved posts"),
@@ -167,6 +171,9 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.STORY_SEEK_TIME_LEFT, L10n.t("Show the time left"),
                     L10n.t("The time on the seek bar counts down what's left of the video, like -0:33 / 0:45. "
                             + "A tap on the time switches back.")));
+            stories.add(toggle(context, Settings.STORY_SCRUBBER, L10n.t("Scrub through stories"),
+                    L10n.t("Lets you slide along the bottom of someone's stories to move between them, the way "
+                            + "highlights already work. It shows from the next story you open.")));
         }
         if (build.contains(PatchFamily.STORY_SPEED)) {
             stories.add(toggle(context, Settings.STORY_SPEED_BUTTON, L10n.t("Speed button on stories"),
@@ -242,6 +249,10 @@ final class StoriesCategory {
                 stories.add(toggle(context, Settings.STORY_MIDDLE_TAP_PAUSE, L10n.t("Tap the middle to pause"),
                         L10n.t("A tap in the middle of a story pauses it, and a pause mark shows there. Another tap "
                                 + "in the middle plays it on.")));
+                // A tap on a reel shared in the story pauses it the same way (#1067).
+                stories.add(toggle(context, Settings.STORY_REEL_SHARE_PAUSE, L10n.t("Tap a shared reel to pause"),
+                        L10n.t("A tap on a reel shared in a story pauses the story instead of opening the reel, and "
+                                + "another tap plays it on. Watch full reel still opens the reel.")));
                 stories.add(toggle(context, Settings.STORY_DOUBLE_TAP_SKIP, L10n.t("Double tap to skip on stories"),
                         L10n.t("A double tap on the left of a video story goes back and on the right goes ahead, as "
                                 + "far as Skip length says. A single tap there waits a moment before it moves to "
@@ -340,6 +351,10 @@ final class StoriesCategory {
                     L10n.t("Puts a Download button at the top of a story, beside the three dots. One tap saves the "
                             + "photo or video in front, the same as Download in the menu. Press and hold for "
                             + "Save all, to save every story in the set you're watching.")));
+            stories.add(toggle(context, Settings.STORY_HIGHLIGHT_COVER, L10n.t("Highlight cover and details"),
+                    L10n.t("On a highlight, press and hold the Download button for View the cover, which opens "
+                            + "its cover full screen to save, and lines with how many stories it holds and when "
+                            + "it was made. It shows only what Instagram already sent.")));
             stories.add(toggle(context, Settings.TEXT_BUTTON_ON_STORIES, L10n.t("Copy text button on stories"),
                     L10n.t("Puts a Lens icon at the top of a story, beside the three dots. Tap it and Google Lens "
                             + "opens on what's showing, so you can select and copy its text.")));
@@ -389,12 +404,21 @@ final class StoriesCategory {
                     L10n.t("Adds the fonts below to the story text editor alongside Instagram's own fonts, which all "
                             + "stay. Pick one there like any other font.")));
             stories.add(page.storyFontsRow(context));
+            stories.add(toggle(context, Settings.STORY_FONT_STICKERS, L10n.t("Your font on stickers"),
+                    L10n.t("Location, mention and hashtag stickers you add use the first font in Your story fonts. "
+                            + "Your phone draws them into the story, so viewers see that font too.")));
             stories.add(page.storyEmojiRow(context));
         }
         if (build.contains(PatchFamily.SHARED_POST_LOOK)) {
             stories.add(toggle(context, Settings.IOS_SHARED_POST_LOOK, L10n.t("iOS look for shared posts"),
                     L10n.t("A post you share to your story gets a bigger card with a soft shadow and a semibold name, "
                             + "the way it looks on an iPhone.")));
+            stories.add(sharedPostShadowRow(context));
+            if (build.contains(PatchFamily.STORY_FONTS)) {
+                stories.add(toggle(context, Settings.IOS_SHARED_POST_FONT, L10n.t("Your font on shared posts"),
+                        L10n.t("The name on a post you share to your story uses the first font in Your story fonts. "
+                                + "Your phone draws it into the story, so viewers see that font too.")));
+            }
         }
         if (!stories.isEmpty()) {
             PreferenceCategory section = category(screen, L10n.t("Stories"), SettingsIcons.STORIES,
