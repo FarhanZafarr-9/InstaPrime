@@ -56,6 +56,12 @@ public class LightSettingsPageTest {
     /** The light look's page under its white cards (#970). */
     private static final int PAGE_GREY = 0xFFF2F2F7;
     private static final String TAG = "light_settings";
+
+    private static void assertLight(ScreenColors colors) {
+        assertTrue("the light look", colors.light);
+        assertFalse("the light look stays on cards", colors.flat);
+    }
+
     @Rule public final SettingsContextRule settings = new SettingsContextRule();
     private ActivityController<Activity> controller;
     private HushgramPreferenceFragment page;
@@ -210,11 +216,11 @@ public class LightSettingsPageTest {
         Settings.SETTINGS_BLACK_LOOK.save(false);
         Settings.SETTINGS_LIGHT_LOOK.save(true);
         open();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
         assertEquals("the header leads the page", SettingsHeader.KEY,
                 page.getPreferenceScreen().getPreference(0).getKey());
         // #970: white cards on a light grey page.
-        assertEquals(Color.WHITE, cardColor(render(categoryRow("Feed"), null)));
+        assertEquals(ScreenColors.current().rows, cardColor(render(categoryRow("Feed"), null)));
         assertEquals(PAGE_GREY, ScreenColors.LIGHT.background);
         assertSame("the name takes the gradient made for white", ShimmerTitle.LIGHT_COLORS, ShimmerTitle.stops());
     }
@@ -223,8 +229,8 @@ public class LightSettingsPageTest {
         Settings.SETTINGS_BLACK_LOOK.save(true);
         Settings.SETTINGS_LIGHT_LOOK.save(true);
         open();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
-        assertEquals("#970: white cards", ScreenColors.LIGHT.rows, cardColor(render(categoryRow("Feed"), null)));
+        assertLight(ScreenColors.current());
+        assertEquals("#970: white cards", ScreenColors.current().rows, cardColor(render(categoryRow("Feed"), null)));
     }
 
     @Test public void itKeepsToTheSettingsScreen() {
@@ -233,10 +239,10 @@ public class LightSettingsPageTest {
         assertSame("a dialog over Instagram keeps the black look", ScreenColors.BLACK, ScreenColors.current());
         Settings.SETTINGS_BLACK_LOOK.save(false);
         assertSame(ScreenColors.DEFAULT, ScreenColors.current());
-        assertSame("the shortcut's cover still matches the page about to open", ScreenColors.LIGHT, ScreenColors.settingsPage());
+        assertLight(ScreenColors.settingsPage());
         assertSame(ShimmerTitle.COLORS, ShimmerTitle.stops());
         ScreenColors.settingsOpened();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
         assertEquals(android.R.style.Theme_Material_Light_NoActionBar, ScreenColors.themeFor(null));
         ScreenColors.settingsClosed();
         assertSame(ScreenColors.DEFAULT, ScreenColors.current());
@@ -253,13 +259,13 @@ public class LightSettingsPageTest {
         assertEquals(ScreenColors.BLACK.rows, cardColor(row));
         flip(true);
         assertTrue(Settings.SETTINGS_LIGHT_LOOK.savedValue());
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
         View light = render(search, row);
-        assertEquals(ScreenColors.LIGHT.rows, cardColor(light));
+        assertEquals(ScreenColors.current().rows, cardColor(light));
         EditText field = field(light);
         assertNotNull(field);
-        assertEquals("dark words in the white field", ScreenColors.LIGHT.title, field.getCurrentTextColor());
-        assertEquals(ScreenColors.LIGHT.rows, cardColor(render(categoryRow("Feed"), null)));
+        assertEquals("dark words in the white field", ScreenColors.current().title, field.getCurrentTextColor());
+        assertEquals(ScreenColors.current().rows, cardColor(render(categoryRow("Feed"), null)));
         flip(false);
         assertSame(ScreenColors.BLACK, ScreenColors.current());
         assertEquals(ScreenColors.BLACK.rows, cardColor(render(search, light)));
@@ -269,19 +275,19 @@ public class LightSettingsPageTest {
     @Test public void theRealScreenOpensWhiteWithDarkBarIcons() throws Exception {
         Settings.SETTINGS_LIGHT_LOOK.save(true);
         openDialog();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
         assertEquals(android.R.style.Theme_Material_Light_NoActionBar, dialog.getTheme());
         Window window = dialog.getDialog().getWindow();
         // #970: the page is light grey under the white cards.
-        assertEquals(PAGE_GREY, windowColor(window));
+        assertEquals(ScreenColors.current().background, windowColor(window));
         assertTrue("dark status and navigation icons over the light page", darkBarIcons(window));
-        assertEquals(PAGE_GREY, ((ColorDrawable) dialog.getView().getBackground()).getColor());
+        assertEquals(ScreenColors.current().background, ((ColorDrawable) dialog.getView().getBackground()).getColor());
 
         dialog.dismissAllowingStateLoss();
         controller.get().getFragmentManager().executePendingTransactions();
         ShadowLooper.idleMainLooper();
         dialog = null;
-        assertNotSame("closed, the white look is gone", ScreenColors.LIGHT, ScreenColors.current());
+        assertFalse("closed, the white look is gone", ScreenColors.current().light);
     }
 
     @Test public void aFlipOnTheRealScreenRepaintsItsWindowAndBars() throws Exception {
@@ -290,9 +296,9 @@ public class LightSettingsPageTest {
         assertEquals(Color.BLACK, windowColor(window));
         assertFalse(darkBarIcons(window));
         flip(true);
-        assertEquals("#970: the light grey page", PAGE_GREY, windowColor(window));
+        assertEquals("#970: the light grey page", ScreenColors.current().background, windowColor(window));
         assertTrue(darkBarIcons(window));
-        assertEquals(PAGE_GREY, ((ColorDrawable) dialog.getView().getBackground()).getColor());
+        assertEquals(ScreenColors.current().background, ((ColorDrawable) dialog.getView().getBackground()).getColor());
         TextViewCheck.restartColour(dialog, Color.WHITE);
         flip(false);
         assertEquals(Color.BLACK, windowColor(window));
@@ -303,13 +309,13 @@ public class LightSettingsPageTest {
     @Test public void aStoppedScreenLetsTheWhiteLookGo() throws Exception {
         Settings.SETTINGS_LIGHT_LOOK.save(true);
         openDialog();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
         controller.pause().stop();
         ShadowLooper.idleMainLooper();
         assertSame("another screen covers the settings", ScreenColors.BLACK, ScreenColors.current());
         controller.start().resume();
         ShadowLooper.idleMainLooper();
-        assertSame("back in front", ScreenColors.LIGHT, ScreenColors.current());
+        assertLight(ScreenColors.current());
     }
 
     /** Restart now, under the page: white on its green in both looks, so a flip leaves it as it was. */

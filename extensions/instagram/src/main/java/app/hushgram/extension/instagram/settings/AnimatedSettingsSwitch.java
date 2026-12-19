@@ -17,6 +17,7 @@ final class AnimatedSettingsSwitch extends Switch {
     private Motion motion;
     private ScreenColors colors;
     private SwitchThumb thumb;
+    private Integer accentOverride;
     private boolean restartPending;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -34,6 +35,7 @@ final class AnimatedSettingsSwitch extends Switch {
         colors = palette;
         thumb = new SwitchThumb(getContext(), palette);
         thumb.setRestartPending(restartPending);
+        thumb.setAccent(accentOverride);
         setThumbDrawable(new InsetDrawable(thumb, 0, dp(6), 0, dp(6)));
         GradientDrawable track = new GradientDrawable() {
             @Override public boolean getPadding(Rect out) { out.set(dp(6), dp(6), dp(6), dp(6)); return true; }
@@ -81,6 +83,18 @@ final class AnimatedSettingsSwitch extends Switch {
     }
 
     void unbindMotion() { motion = null; }
+
+    /** A danger row draws its on track in the danger accent instead of the page accent. */
+    void setAccent(Integer accent) {
+        if (accent == null ? accentOverride == null : accent.equals(accentOverride)) return;
+        accentOverride = accent;
+        if (thumb != null) thumb.setAccent(accent);
+        invalidate();
+    }
+
+    int activeAccent() {
+        return accentOverride != null ? accentOverride : colors.accent;
+    }
 
     void setRestartPending(boolean pending) {
         restartPending = pending;
@@ -141,7 +155,7 @@ final class AnimatedSettingsSwitch extends Switch {
         float left = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? getPaddingLeft()
                 : getWidth() - getPaddingRight() - dp(52);
         float top = (getHeight() - dp(32)) / 2f;
-        paint.setColor(isEnabled() ? blend(colors.switchOff, colors.accent, progress) : colors.switchOff);
+        paint.setColor(isEnabled() ? blend(colors.switchOff, activeAccent(), progress) : colors.switchOff);
         paint.setAlpha(255);
         canvas.drawRoundRect(left, top, left + dp(52), top + dp(32), dp(16), dp(16), paint);
         float slide = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1f - progress : progress;

@@ -18,6 +18,7 @@ import android.graphics.drawable.Drawable;
 final class SwitchThumb extends Drawable {
     private final ScreenColors colors;
     private final float density;
+    private Integer accentOverride;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha = 255;
     private float progress;
@@ -27,6 +28,8 @@ final class SwitchThumb extends Drawable {
     private boolean restartPending;
 
     void setRestartPending(boolean pending) { restartPending = pending; invalidateSelf(); }
+
+    void setAccent(Integer accent) { accentOverride = accent; invalidateSelf(); }
 
     SwitchThumb(Context context, ScreenColors colors) {
         this.colors = colors;
@@ -85,7 +88,7 @@ final class SwitchThumb extends Drawable {
         float radius = Math.min(getBounds().width(), getBounds().height()) / 2f;
         canvas.drawCircle(x, y, radius, paint);
         if (progress <= 0 && !restartPending) return;
-        paint.setColor(enabled ? colors.accent : colors.switchOff);
+        paint.setColor(enabled ? (accentOverride != null ? accentOverride : colors.accent) : colors.switchOff);
         if (restartPending && enabled && progress < 0.5f) paint.setColor(colors.dialog);
         paint.setAlpha(restartPending ? alpha : Math.round(alpha * progress));
         paint.setStyle(Paint.Style.STROKE);

@@ -120,7 +120,7 @@ public class DarkModeSettingsPageTest {
     @Test public void offTheLooksStayAsTheyWere() {
         ScreenColors.followNight(instagramScreen(true));
         Settings.SETTINGS_LIGHT_LOOK.save(true);
-        assertSame("Light settings page stays white over a dark Instagram", ScreenColors.LIGHT, ScreenColors.settingsPage());
+        assertTrue("Light settings page stays white over a dark Instagram", ScreenColors.settingsPage().light);
         Settings.SETTINGS_LIGHT_LOOK.save(false);
         ScreenColors.followNight(instagramScreen(false));
         assertSame("the black look stays black over a light Instagram", ScreenColors.BLACK, ScreenColors.settingsPage());
@@ -129,7 +129,7 @@ public class DarkModeSettingsPageTest {
     @Test public void onTheLookFollowsInstagramsDarkMode() {
         Settings.SETTINGS_FOLLOW_DARK_MODE.save(true);
         ScreenColors.followNight(instagramScreen(false));
-        assertSame("white over a light Instagram", ScreenColors.LIGHT, ScreenColors.settingsPage());
+        assertTrue("white over a light Instagram", ScreenColors.settingsPage().light);
         ScreenColors.followNight(instagramScreen(true));
         assertSame("black over a dark Instagram", ScreenColors.BLACK, ScreenColors.settingsPage());
         Settings.SETTINGS_BLACK_LOOK.save(false);
@@ -144,7 +144,8 @@ public class DarkModeSettingsPageTest {
         Settings.SETTINGS_FOLLOW_DARK_MODE.save(true);
         Configuration config = RuntimeEnvironment.getApplication().getResources().getConfiguration();
         boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        assertSame(night ? ScreenColors.BLACK : ScreenColors.LIGHT, ScreenColors.settingsPage());
+        if (night) assertSame(ScreenColors.BLACK, ScreenColors.settingsPage());
+        else assertTrue(ScreenColors.settingsPage().light);
     }
 
     @Test public void theInstagramLookStillTakesThePlaceOfIt() {
@@ -161,7 +162,7 @@ public class DarkModeSettingsPageTest {
         Settings.SETTINGS_FOLLOW_DARK_MODE.save(true);
         ScreenColors.followNight(instagramScreen(false));
         open();
-        assertSame(ScreenColors.LIGHT, ScreenColors.current());
+        assertTrue(ScreenColors.current().light);
         assertEquals("the header leads the page", SettingsHeader.KEY,
                 page.getPreferenceScreen().getPreference(0).getKey());
     }

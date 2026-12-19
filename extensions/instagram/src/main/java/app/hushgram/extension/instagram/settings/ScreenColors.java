@@ -150,12 +150,17 @@ public final class ScreenColors {
     static ScreenColors settingsPage() {
         if (!Utils.settingsReady()) return DEFAULT;
         if (Settings.SETTINGS_INSTAGRAM_LOOK.savedValue()) return instagram();
+        Context context = Utils.getContext();
         // Settings page follows dark mode (#930): white or dark as Instagram is, whatever Light says.
         boolean light = Settings.SETTINGS_FOLLOW_DARK_MODE.savedValue()
                 ? !instagramIsNight() : Settings.SETTINGS_LIGHT_LOOK.savedValue();
-        if (light) return LIGHT;
-        Context context = Utils.getContext();
+        if (light) return light(context);
         return context == null ? (Settings.SETTINGS_BLACK_LOOK.savedValue() ? BLACK : DEFAULT) : forScreen(context);
+    }
+
+    /** The light look, taking its Material tones from [context] when there is one. */
+    static ScreenColors light(@Nullable Context context) {
+        return context == null ? LIGHT : new ScreenColors(context, false, true);
     }
 
     /** Instagram settings page's colours: dark or light as {@link #instagramIsNight} says. */
@@ -242,6 +247,26 @@ public final class ScreenColors {
         // 4.9:1 on the dark cards and 3.4:1 on white, with the white knob at 3.4:1 on it.
         switchOn = 0xFF2E9E4C;
         if (light) {
+            if (context != null) {
+                // Material 3 light tones from the phone's wallpaper palette, with the old light
+                // fallbacks on phones before Android 12 or where a tone is missing.
+                background = tone(context, "system_neutral1_50", 0xFFF2F2F7);
+                rows = tone(context, "system_neutral1_0", Color.WHITE);
+                divider = tone(context, "system_neutral2_200", 0xFFC6C6C8);
+                dialog = tone(context, "system_neutral1_0", Color.WHITE);
+                title = tone(context, "system_neutral1_900", 0xFF0C1014);
+                summary = tone(context, "system_neutral2_700", 0xFF5C5C5C);
+                hint = tone(context, "system_neutral2_500", 0xFF6B6B6B);
+                heading = tone(context, "system_accent1_600", 0xFF6750A4);
+                accent = heading;
+                switchOff = tone(context, "system_neutral2_500", 0xFF7A7F85);
+                card = tone(context, "system_neutral2_100", 0xFFF2F3F5);
+                outline = tone(context, "system_neutral2_300", 0xFFDBDBDB);
+                iconSurface = tone(context, "system_neutral2_100", 0xFFE6E8EB);
+                onAccent = Color.WHITE;
+                error = tone(context, "system_error1_600", 0xFFBA1A1A);
+                return;
+            }
             // A light grey page under white cards (#970).
             background = 0xFFF2F2F7;
             rows = Color.WHITE;
@@ -252,9 +277,9 @@ public final class ScreenColors {
             summary = 0xFF5C5C5C;
             // Quieter than the summary, so lighter here, and still 4.8:1 on the card.
             hint = 0xFF6B6B6B;
-            // Instagram's indigo, darkened to 7:1 on white for the section titles and icons.
-            heading = 0xFF3346D3;
-            accent = 0xFF4A5DF9;
+            // Material's baseline accent, darkened to read as text and icons on white.
+            heading = 0xFF6750A4;
+            accent = heading;
             // 4.0:1 on the white rows and 3.6:1 on the page, with the white knob at 4.0:1 on it.
             switchOff = 0xFF7A7F85;
             card = 0xFFF2F3F5;
@@ -429,7 +454,7 @@ public final class ScreenColors {
     public static ScreenColors forScreen(Context context) {
         if (Utils.settingsReady() && SETTINGS_SCREENS.get() > 0) {
             if (Settings.SETTINGS_INSTAGRAM_LOOK.savedValue()) return instagram();
-            if (Settings.SETTINGS_LIGHT_LOOK.savedValue()) return LIGHT;
+            if (Settings.SETTINGS_LIGHT_LOOK.savedValue()) return light(context);
         }
         return new ScreenColors(context,
                 Utils.settingsReady() && Settings.SETTINGS_BLACK_LOOK.savedValue());
@@ -506,8 +531,11 @@ public final class ScreenColors {
         }
         View widget = row.findViewById(android.R.id.switch_widget);
         if (widget instanceof Switch) {
+            int danger = MetaSees.marked(preference) ? MetaSees.red(this) : 0;
             if (widget instanceof AnimatedSettingsSwitch) {
-                ((AnimatedSettingsSwitch) widget).setColors(this);
+                AnimatedSettingsSwitch animated = (AnimatedSettingsSwitch) widget;
+                animated.setColors(this);
+                animated.setAccent(danger == 0 ? null : danger);
             }
             if (!(widget instanceof AnimatedSettingsSwitch) || flat) {
             int[][] states = {{-android.R.attr.state_enabled, android.R.attr.state_checked},
@@ -517,22 +545,23 @@ public final class ScreenColors {
             // look draws the round knob in a pill (#970): green under a white knob while on, grey
             // under a lighter one while off. Instagram's look keeps its own colours.
             boolean material = Utils.settingsReady() && Settings.SETTINGS_MATERIAL_SWITCHES.savedValue();
+            int active = danger != 0 ? danger : accent;
+            int onTrack = danger != 0 ? danger : switchOn;
             toggle.setThumbDrawable(material ? materialThumb(row) : instagramThumb(row));
-            toggle.setTrackDrawable(material ? materialTrack(row, states) : instagramTrack(row));
+            toggle.setTrackDrawable(material ? materialTrack(row, states, active) : instagramTrack(row));
             toggle.setSwitchMinWidth(dp(row, INSTAGRAM_TRACK_WIDTH_DP));
             toggle.setSplitTrack(false);
             int handleOff = material ? switchOff : offThumb();
             toggle.setThumbTintList(new ColorStateList(states, new int[]{half(onAccent), half(handleOff), onAccent, handleOff}));
             // Material's track carries its own fill and outline for each state, so no tint goes over them.
             toggle.setTrackTintList(material ? null
-                    : new ColorStateList(states, new int[]{half(switchOn), half(switchOff), switchOn, switchOff}));
+                    : new ColorStateList(states, new int[]{half(onTrack), half(switchOff), onTrack, switchOff}));
             }
         }
         paintChevron(row, preference);
         ImageView icon = row.findViewById(android.R.id.icon);
         // Decoration: the row's title already says what it is, so a screen reader skips the icon.
         if (icon != null) icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int lead = 0;
         if (icon != null && preference.getIcon() != null) {
             // The main page's rows wear a coloured tile with the glyph in white (#970); every other
             // row keeps its line icon.
@@ -561,61 +590,10 @@ public final class ScreenColors {
                 ViewGroup.LayoutParams frameSize = frame.getLayoutParams();
                 frameSize.width = dp(row, size + 14);
                 frame.setLayoutParams(frameSize);
-                if (frame.getVisibility() == View.VISIBLE) lead = frameSize.width;
             }
         }
         paintSurface(row, preference, opensCard(preference), closesCard(preference));
-        // Two rows of one card meet at a hairline that starts where the text does (#970).
-        if (!flat && !opensCard(preference)) {
-            row.setForeground(new Hairline(divider, row.getPaddingStart() + lead, dp(row, CARD_SIDE_DP),
-                    Math.max(1, dp(row, 1) / 2)));
-        } else row.setForeground(null);
-    }
-
-    /**
-     * The line across the top of a row that shares a card with the one above, from [start] in from
-     * the reading start to [end] in from the other side, so it never touches the card's edge.
-     */
-    static final class Hairline extends Drawable {
-        final int color;
-        final int start;
-        final int end;
-        final int width;
-        private final Paint paint = new Paint();
-
-        Hairline(int color, int start, int end, int width) {
-            this.color = color;
-            this.start = start;
-            this.end = end;
-            this.width = width;
-            paint.setColor(color);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            int left = bounds.left + (rtl ? end : start);
-            int right = bounds.right - (rtl ? start : end);
-            if (right > left) canvas.drawRect(left, bounds.top, right, bounds.top + width, paint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-            invalidateSelf();
-        }
-
-        @Override
-        public void setColorFilter(@Nullable ColorFilter filter) {
-            paint.setColorFilter(filter);
-            invalidateSelf();
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
+        row.setForeground(null);
     }
 
     /** Instagram's switch (prism_switch_background_active and prism_switch_handle): a 52 by 32 pill. */
@@ -709,14 +687,14 @@ public final class ScreenColors {
      * it came to 2.9:1 on the black look. A switch on a row that takes no taps shows them all at
      * half strength.
      */
-    private Drawable materialTrack(View row, int[][] states) {
+    private Drawable materialTrack(View row, int[][] states, int active) {
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(row, INSTAGRAM_TRACK_HEIGHT_DP / 2));
         int width = dp(row, INSTAGRAM_TRACK_WIDTH_DP);
         pill.setSize(width, dp(row, INSTAGRAM_TRACK_HEIGHT_DP));
-        pill.setColor(new ColorStateList(states, new int[]{half(accent), Color.TRANSPARENT, accent, Color.TRANSPARENT}));
+        pill.setColor(new ColorStateList(states, new int[]{half(active), Color.TRANSPARENT, active, Color.TRANSPARENT}));
         pill.setStroke(dp(row, MATERIAL_OUTLINE_DP),
-                new ColorStateList(states, new int[]{half(accent), half(switchOff), accent, switchOff}));
+                new ColorStateList(states, new int[]{half(active), half(switchOff), active, switchOff}));
         LayerDrawable track = new LayerDrawable(new Drawable[]{pill});
         int slid = dp(row, INSTAGRAM_HANDLE_DP) - 2 * dp(row, INSTAGRAM_HANDLE_SIDE_DP);
         int side = (width - 2 * slid) / 2;
@@ -822,7 +800,7 @@ public final class ScreenColors {
         float top = dp(row, category || first ? 12 : 4);
         float bottom = dp(row, category || last ? 12 : 4);
         GradientDrawable surface = new GradientDrawable();
-        int fill = expanded ? iconSurface : card;
+        int fill = expanded ? iconSurface : rows;
         if (NewRowDots.freshRow(preference)) fill = Color.rgb(
                 (Color.red(fill) * 94 + Color.red(accent) * 6) / 100,
                 (Color.green(fill) * 94 + Color.green(accent) * 6) / 100,

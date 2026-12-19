@@ -2413,7 +2413,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
             all.setPersistent(false);
             all.setKey(ENABLE_ALL_KEY);
             all.setTitle(L10n.t("Enable all"));
-            all.setSummary(L10n.t("Turn this sectionâ€™s switches on or off together. "
+            all.setSummary(L10n.t("Turn this section’s switches on or off together. "
                     + "Unavailable switches are skipped, and choices like colors and sizes keep their values."));
             mark(all, SettingsIcons.SETTINGS);
             all.setOnPreferenceChangeListener((row, value) -> {
@@ -2463,8 +2463,8 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         result.setTitle(setting.getTitle());
         SettingsNavigation.Node destination = navigation.destination(setting);
         CharSequence path = destination == null ? "" : destination.parent == null ? destination.title
-                : destination.parent.title + " â€º " + destination.title;
-        result.setSummary(path + " Â· " + (setting.getSummary() == null ? "" : setting.getSummary()));
+                : destination.parent.title + " › " + destination.title;
+        result.setSummary(path + " · " + (setting.getSummary() == null ? "" : setting.getSummary()));
         result.setIcon(setting.getIcon());
         result.setOnPreferenceClickListener(clicked -> {
             searchQuery = "";
@@ -6262,7 +6262,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setPersistent(false);
         row.setSelectable(false);
         row.setTitle(L10n.t("Who unfollowed you"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         Context application = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         if (!Utils.runOnBackgroundThread(() -> {
             String summary = unfollowersSummary(Unfollowers.shown(application));
@@ -6280,7 +6280,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setPersistent(false);
         row.setSelectable(false);
         row.setTitle(L10n.t("Follower history"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         Context application = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         if (!Utils.runOnBackgroundThread(() -> {
             String summary = followerHistorySummary(Unfollowers.history(application));
@@ -6463,7 +6463,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setPersistent(false);
         // Its category is Viewing history, so the row says what it holds.
         row.setTitle(L10n.t("Recently seen"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             ViewingHistoryPage.open(tapped.getContext(), tapped);
             return true;
@@ -6550,7 +6550,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setKey(PROFILE_HISTORY_ROW);
         row.setPersistent(false);
         row.setTitle(L10n.t("Profile changes"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             ProfileHistoryPage.open(tapped.getContext(), tapped);
             return true;
@@ -6605,7 +6605,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setKey(ONLINE_HISTORY_ROW);
         row.setPersistent(false);
         row.setTitle(L10n.t("Online history"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             OnlineHistoryPage.open(tapped.getContext(), tapped);
             return true;
@@ -6687,7 +6687,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setKey(STORY_VIEWERS_ROW);
         row.setPersistent(false);
         row.setTitle(L10n.t("Story viewers"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             StoryViewersPage.open(tapped.getContext(), tapped);
             return true;
@@ -6757,7 +6757,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setKey(SAVED_PROFILES_ROW);
         row.setPersistent(false);
         row.setTitle(L10n.t("Your saved profiles"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             SavedProfilesPage.open(tapped.getContext(), tapped);
             return true;
@@ -6807,7 +6807,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setKey(SENT_REQUESTS_ROW);
         row.setPersistent(false);
         row.setTitle(L10n.t("Your sent requests"));
-        row.setSummary(L10n.t("Reading the listâ€¦"));
+        row.setSummary(L10n.t("Reading the list…"));
         row.setOnPreferenceClickListener(tapped -> {
             SentRequestsPage.open(tapped.getContext(), tapped);
             return true;
@@ -10416,7 +10416,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setTitle(L10n.t("Languages to keep"));
         row.setDialogTitle(L10n.t("Languages to keep"));
         row.setDialogMessage(L10n.t("Language codes or names, with a comma or a new line between them, like en, "
-                + "Hindi or EspaÃ±ol. Leave it empty to keep your phone's languages."));
+                + "Hindi or Español. Leave it empty to keep your phone's languages."));
         row.setPositiveButtonText(L10n.t("Save"));
         row.setNegativeButtonText(L10n.t("Cancel"));
         EditText field = row.getEditText();
@@ -10441,7 +10441,7 @@ public final class HushgramPreferenceFragment extends AbstractPreferenceFragment
         row.setTitle(L10n.t("Languages to leave alone"));
         row.setDialogTitle(L10n.t("Languages to leave alone"));
         row.setDialogMessage(L10n.t("Language codes or names, with a comma or a new line between them, like en, "
-                + "Hindi or EspaÃ±ol. Comments in these stay as written. Leave it empty to translate every language."));
+                + "Hindi or Español. Comments in these stay as written. Leave it empty to translate every language."));
         row.setPositiveButtonText(L10n.t("Save"));
         row.setNegativeButtonText(L10n.t("Cancel"));
         EditText field = row.getEditText();

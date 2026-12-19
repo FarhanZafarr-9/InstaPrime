@@ -167,6 +167,23 @@ public class MetaSeesTest {
     }
 
     /** Light looks use their own error red; the dark ones a brighter red that reads on black. */
+    /** A marked switch keeps the danger accent when on, separate from the page's ordinary accent. */
+    @Test public void aMarkedSwitchDrawsItsOnTrackInTheDangerAccent() {
+        SwitchPreference markedRow = marked();
+        markedRow.setChecked(true);
+        View markedView = bind(markedRow, null);
+        View markedWidget = markedView.findViewById(android.R.id.switch_widget);
+        assertTrue(markedWidget instanceof AnimatedSettingsSwitch);
+        assertEquals(red(), ((AnimatedSettingsSwitch) markedWidget).activeAccent());
+
+        SwitchPreference plain = unmarked();
+        plain.setChecked(true);
+        View plainView = bind(plain, null);
+        View plainWidget = plainView.findViewById(android.R.id.switch_widget);
+        assertTrue(plainWidget instanceof AnimatedSettingsSwitch);
+        assertEquals(ScreenColors.current().accent, ((AnimatedSettingsSwitch) plainWidget).activeAccent());
+    }
+
     @Test public void eachLookHasARedThatReads() {
         assertEquals(ScreenColors.LIGHT.error, MetaSees.red(ScreenColors.LIGHT));
         assertEquals(ScreenColors.INSTAGRAM_LIGHT.error, MetaSees.red(ScreenColors.INSTAGRAM_LIGHT));

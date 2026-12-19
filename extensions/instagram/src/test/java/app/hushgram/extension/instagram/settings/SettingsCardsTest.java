@@ -25,9 +25,11 @@ import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
@@ -379,6 +381,35 @@ public class SettingsCardsTest {
         dialog.dismiss();
         tap(reels.opener);
         assertEquals(reels.id, page.currentPage());
+    }
+
+    @Test public void longPressOverviewShowsADangerTagForTheCategoryAndItsSubcategory() throws Exception {
+        open(EnumSet.allOf(PatchFamily.class));
+        Settings.VIEW_STORIES_ANONYMOUSLY.save(true);
+        try {
+            SettingsNavigation.Node stories = category("Stories");
+            AlertDialog dialog = SettingsOverview.dialog(controller.get(), stories).show();
+            List<TextView> tags = new ArrayList<>();
+            collectDangerTags(dialog.getWindow().getDecorView(), tags);
+            assertTrue("the overview carries the danger tag", tags.size() >= 2);
+            for (TextView tag : tags) {
+                String text = tag.getText().toString();
+                assertTrue(text, text.startsWith("Danger settings: 1 of ") && text.endsWith(" on"));
+            }
+            dialog.dismiss();
+        } finally {
+            Settings.VIEW_STORIES_ANONYMOUSLY.resetToDefault();
+        }
+    }
+
+    private static void collectDangerTags(View view, List<TextView> into) {
+        if (view instanceof TextView && SettingsOverview.DANGER_TAG.equals(view.getTag())) {
+            into.add((TextView) view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectDangerTags(group.getChildAt(i), into);
+        }
     }
 
     @Test public void largeCategoriesOpenSubpagesAndBackReturnsOneLevel() throws Exception {
