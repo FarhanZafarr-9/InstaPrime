@@ -10,7 +10,7 @@ I made InstaPrime as a personal settings UI and branding rework of HushGram, the
   <a href="https://morphe.software/add-source?github=FarhanZafarr-9%2FInstaPrime"><img src="https://img.shields.io/badge/Add_InstaPrime_to_Morphe-FFFFFF?style=for-the-badge" alt="Add InstaPrime to Morphe"></a>
 </p>
 
-<p align="center"><a href="https://github.com/FarhanZafarr-9/InstaPrime/releases/latest">Download the latest InstaPrime v0.0.19 build</a></p>
+<p align="center"><a href="https://github.com/FarhanZafarr-9/InstaPrime/releases/latest">Download the latest InstaPrime build</a></p>
 
 **The Instagram patches, their underlying functionality, research, compatibility work, and ongoing upstream maintenance are the work of SysAdminDoc and the upstream contributors. I do not claim credit for that work.**
 
@@ -18,7 +18,7 @@ My contributions include the settings interface rework, chat popup styling and s
 
 I started this out of personal interest in interface design. It is not a critique of HushGram's original UI: everyone has their own preferences and likes different interfaces. I wanted to try a layout that suits mine, and I am sharing it for anyone who likes the same approach.
 
-InstaPrime 0.0.21 includes 196 patches for Instagram 456.0.0.53.78 and integrates the latest HushGram parent changes. Add the InstaPrime source in Morphe to patch and install the supported Instagram build.
+This checkout integrates upstream HushGram **0.0.26** for Instagram **459.0.0.47.68**. Add the InstaPrime source in Morphe to patch and install the supported Instagram build.
 
 ## Updates and maintenance
 
@@ -37,7 +37,7 @@ I built on HushGram's existing settings and patch infrastructure, focusing on ho
 - **New-setting badges:** dots on the top-left of row icons and a subtle highlight identify unseen settings. Category and subcategory badges remain while any nested setting is unseen; visiting one subpage does not clear its siblings.
 - **Settings colors:** wallpaper-derived Material tones on Android 12 and newer, with fallback colors on older Android versions. This describes the settings interface; it does not add wallpaper-colored backgrounds throughout Instagram.
 - **Chat menus and dialogs:** connected rounded popup options, individual ripples, simple selection checkmarks, compact date actions, and wrapping labels. Chat previews and message-loading dialogs use the shared settings palette; the native date picker remains Android-managed.
-- **Chat controls:** separate toggles hide Blend, Meta AI, or Location. Moving Gallery into the More menu keeps the microphone on the message bar because Instagram 454 does not provide a microphone action in that menu.
+- **Chat controls:** separate toggles hide Blend, Meta AI, or Location. Moving Gallery into the More menu keeps the microphone on the message bar because Instagram does not provide a microphone action in that menu.
 - **Settings background consistency:** the independent Black settings page option controls settings surfaces; the app-wide Pure black patch no longer overrides their tonal backgrounds. Main inbox and notifications background coverage still needs follow-up.
 - **Switches:** rounded tracks and circular thumbs, an on-state checkmark that becomes a restart icon while the saved state is waiting to apply, animations that survive row replacement, and clearer disabled states. Temporarily unavailable options retain their saved choices.
 - **Dialogs:** rounded selection indicators, tonal backgrounds for selected and unselected choices, borderless text fields, vertically stacked full-width actions, and a redesigned restart notice.
@@ -87,22 +87,22 @@ The screenshot files are kept in [docs/screenshots/settings](docs/screenshots/se
 
 ## Patches and compatibility
 
-This checkout integrates upstream HushGram **0.0.22** and subsequent main-branch changes for Instagram. Features such as ad hiding, privacy controls, downloads, playback controls, and tab bar customization are inherited from upstream.
+This checkout integrates upstream HushGram **0.0.26** for Instagram. Features such as ad hiding, privacy controls, downloads, playback controls, and tab bar customization are inherited from upstream.
 
 | Item | Inherited compatibility target |
 | --- | --- |
 | Android | Android 9 / API 28 or newer |
 | Instagram package | `com.instagram.android` |
-| Instagram version | `456.0.0.53.78` |
-| arm64-v8a build | `386214574` |
-| armeabi-v7a build | `386214562` |
-| x86 build | `386214575` |
-| Morphe Manager | `2.5.0` or newer |
+| Instagram version | `459.0.0.47.68` |
+| arm64-v8a build | `386513489` |
+| armeabi-v7a build | `386513438` |
+| x86 build | `386513440` |
+| Morphe Manager | `2.11.0` or newer |
 
 I inherited these compatibility targets from upstream; I have not independently repeated every upstream device test. See the [upstream guide](docs/upstream/README.md#supported-instagram-builds) and [upstream changelog](CHANGELOG.md) for the original feature and compatibility history. The changelog records HushGram's work; my changes are listed above.
 
 <details>
-<summary>Full patch catalog (177 patches)</summary>
+<summary>Full patch catalog</summary>
 
 | Patch | Description | Selection |
 | --- | --- | --- |
@@ -306,7 +306,7 @@ I inherited these compatibility targets from upstream; I have not independently 
 
 ## Install the UI rework
 
-1. Install [Morphe Manager](https://github.com/MorpheApp/morphe-manager) 2.5.0 or newer.
+1. Install [Morphe Manager](https://github.com/MorpheApp/morphe-manager) 2.11.0 or newer.
 2. [Add my source to Morphe](https://morphe.software/add-source?github=FarhanZafarr-9%2FInstaPrime), or open **Sources → + → Remote** in Manager and enter `github.com/FarhanZafarr-9/InstaPrime`.
 3. Refresh the source and use InstaPrime as the only enabled Instagram patch source for this patch run.
 4. Select a stock Instagram APK matching the version and build above, choose the patches you want, then patch and install.
@@ -322,7 +322,7 @@ The original HushGram releases and patch source remain available from [SysAdminD
 
 ## Development branch compatibility
 
-The development checkout now includes parent **0.0.22**, including chat accent surfaces and the latest settings options. It still targets Instagram **456.0.0.53.78**. Tests and a new build remain pending; the published release below is unchanged.
+The development checkout now includes parent **0.0.26** and targets Instagram **459.0.0.47.68**. Focused native-hook and UI regression checks pass in this checkout; a new release build remains pending, so the published release below is unchanged.
 
 The published [InstaPrime 0.0.21 release](https://github.com/FarhanZafarr-9/InstaPrime/releases/tag/v0.0.21%2Binstaprime.1) targets Instagram **456.0.0.53.78** and includes the latest parent changes. Release assets include the MPP, SBOM, build information and SHA-256 checksums. Focused native and UI checks passed with two native cases skipped; a full device walkthrough and full upstream gate were not performed.
 
