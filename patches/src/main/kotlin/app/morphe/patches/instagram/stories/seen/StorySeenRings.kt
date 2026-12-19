@@ -14,6 +14,7 @@ import app.morphe.patches.instagram.misc.extension.classesCalling
 import app.morphe.patches.instagram.misc.extension.classesLoadingString
 import app.morphe.patches.instagram.misc.extension.jumpTargets
 import app.morphe.patches.instagram.stories.autoadvance.STORY_VIEWER
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -92,10 +93,19 @@ internal fun BytecodePatchContext.findStoryRings(): StoryRingTargets {
     // 456 moved the reel's write into the store, as a write of a reel's time that only moves it
     // forward (02nv.A02 on 386214574), and the reel's write calls that. The story viewer's controller
     // calls it too, for another reel than the one it shows, so only a write shaped like the reel's counts.
+    // 457 moved that forward-only check into the state, as a write of its own the store's calls
+    // (02th.A04 on 386314341), which calls the static one.
+    val stateForwards = stateClass.methods.filter { method ->
+        !AccessFlags.STATIC.isSet(method.accessFlags) && method.parameterTypes.map(Any::toString) == listOf(STRING, "J") &&
+            method.body().any { it.calledMethod()?.sameCall(stateWrite) == true }
+    }
     val storeWrites = (classDefByOrNull(store.definingClass) ?: refuseRings("${store.definingClass}, the store of the stories seen, isn't in this build"))
         .methods.filter { method ->
             !AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
-                method.parameterTypes.map(Any::toString) == listOf(STRING, "J") && method.body().any { it.calledMethod()?.sameCall(stateWrite) == true }
+                method.parameterTypes.map(Any::toString) == listOf(STRING, "J") && method.body().any { instruction ->
+                    val called = instruction.calledMethod() ?: return@any false
+                    called.sameCall(stateWrite) || stateForwards.any(called::sameCall)
+                }
         }
     val reelWrites = (listOf(stateWrite) + storeWrites).flatMap { write ->
         classesCalling(write.definingClass, write.name)
@@ -215,7 +225,7 @@ internal fun BytecodePatchContext.keepStoriesNew(found: StoryRingTargets) {
     )
 }
 
-private fun Method.body(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.body(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.calledMethod(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference
 

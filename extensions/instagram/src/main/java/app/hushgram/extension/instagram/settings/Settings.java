@@ -191,13 +191,47 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_settings_light_look", FALSE);
 
     /**
+    /**
+     * HushGram's page in Instagram's own dark mode (#930): the white look while Instagram is light,
+     * and the dark one while it's dark (black with Black settings page on, else charcoal). It takes
+     * the place of the light look while it's on, and the Instagram look takes the place of both.
+     * Off to start. A settings-page choice, read saved even during Pause.
+     */
+    public static final BooleanSetting SETTINGS_FOLLOW_DARK_MODE =
+            new BooleanSetting("hushgram_settings_follow_dark_mode", FALSE);
+
+    /**
      * Instagram's own layout for HushGram's page (#797): flat rows, plain section names and
-     * Instagram's switch, in Material colours, dark or light as Instagram is. It takes the place of the
+     * Instagram's switch, in Material colours, dark or light as Instagram is. It takes the place of
      * black and light looks while it's on. Off to start. A settings-page choice, read saved even
      * during Pause.
      */
     public static final BooleanSetting SETTINGS_INSTAGRAM_LOOK =
             new BooleanSetting("hushgram_settings_instagram_look", FALSE);
+
+    /**
+     * Material 3's switch on HushGram's page (#923): an outlined track with a small handle while off,
+     * filled with a full size handle while on, in the colours of whichever look is on. Off to start.
+     * A settings-page choice, read saved even during Pause.
+     */
+    public static final BooleanSetting SETTINGS_MATERIAL_SWITCHES =
+            new BooleanSetting("hushgram_settings_material_switches", FALSE);
+
+    /**
+     * A name of your own at the top of HushGram's page and on its bar, in place of HushGram (#872).
+     * The row saves it cleaned, one line of at most {@link SettingsHeader#MAX_NAME} characters, and
+     * blank shows HushGram. A settings-page choice, read saved even during Pause.
+     */
+    public static final StringSetting SETTINGS_HEADER_NAME = new StringSetting("hushgram_settings_header_name", "");
+
+    /**
+     * What sits over that name (#872): HushGram's logo, Instagram's icon, or a picture of your own
+     * that the settings screen keeps in Instagram's files ({@link SettingsHeader#pictureFile}). A
+     * picture that's gone or won't decode shows HushGram's logo. A settings-page choice, read saved
+     * even during Pause. A settings file leaves it out: the picture can't travel in one.
+     */
+    public static final EnumSetting<SettingsHeader.Logo> SETTINGS_HEADER_LOGO =
+            new EnumSetting<>("hushgram_settings_header_logo", SettingsHeader.Logo.HUSHGRAM, false, false);
 
     /** A settings-page choice, read saved even during Pause. Existing backup names stay the default. */
     public static final BooleanSetting DATE_SETTINGS_EXPORT =
@@ -317,6 +351,22 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_story_follow", FALSE);
 
     /**
+     * The line under a story's name crediting the camera tool or effect it was made with, like Layout
+     * or Boomerang, is left out ({@link app.hushgram.extension.instagram.stories.StoryHeaderLines}).
+     * Read as each story's header lines are picked. Off to start (#866).
+     */
+    public static final BooleanSetting HIDE_STORY_CAMERA_CREDIT =
+            new BooleanSetting("hushgram_hide_story_camera_credit", FALSE);
+
+    /**
+     * The See translation line under a story's name is left out
+     * ({@link app.hushgram.extension.instagram.stories.StoryHeaderLines}). Read as each story's header
+     * lines are picked. Off to start (#866).
+     */
+    public static final BooleanSetting HIDE_STORY_TRANSLATION =
+            new BooleanSetting("hushgram_hide_story_translation", FALSE);
+
+    /**
      * A feed post's footer and each comment show the date and time they went up instead of how
      * long ago ({@link app.hushgram.extension.instagram.feed.PostTime}), the way a story's exact
      * time writes it. Read as each time is written, so a change shows on posts and comments loaded
@@ -373,6 +423,16 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_keep_stories_playing_on_zoom", FALSE);
 
     /**
+     * A post you saved shows the ring around its author's picture while they have a story up, and a
+     * tap on it opens the story, the way Home does
+     * ({@link app.hushgram.extension.instagram.stories.SavedStoryRings}). It only uses the stories
+     * Instagram already holds. Read as each post's top row is drawn, so it needs no restart. Off to
+     * start (#790).
+     */
+    public static final BooleanSetting SAVED_STORY_RINGS =
+            new BooleanSetting("hushgram_saved_story_rings", FALSE);
+
+    /**
      * Accounts on {@link #STORY_PRIORITY_ACCOUNTS} that have a story not watched yet go first in the
      * stories row at the top of Home, in the list's order
      * ({@link app.hushgram.extension.instagram.stories.StoryPriority}). Off to start (#451).
@@ -396,12 +456,57 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_start_stories_with_sound", FALSE);
 
     /**
+     * {@link #START_STORIES_WITH_SOUND} leaves the phone's ringer out of it: on silent or vibrate a story
+     * still opens with its sound, as long as the media volume is up
+     * ({@link app.hushgram.extension.instagram.stories.StorySound}). Off to start (#907).
+     */
+    public static final BooleanSetting START_STORIES_ON_SILENT =
+            new BooleanSetting("hushgram_start_stories_on_silent", FALSE, parent(START_STORIES_WITH_SOUND));
+
+    /**
      * A swipe up on someone's story leaves the reply box closed
      * ({@link app.hushgram.extension.instagram.stories.StorySwipeReply}). Read at each swipe, so a
      * change applies at once. Off to start.
      */
     public static final BooleanSetting STOP_STORY_SWIPE_REPLY =
             new BooleanSetting("hushgram_stop_story_swipe_reply", FALSE);
+
+    /**
+     * A tap on the left or right of a story no longer moves to the story before or after
+     * ({@link app.hushgram.extension.instagram.stories.StoryTaps}, #887). Read at each tap, so a
+     * change applies at once. Off to start.
+     */
+    public static final BooleanSetting STOP_STORY_SIDE_TAPS =
+            new BooleanSetting("hushgram_stop_story_side_taps", FALSE);
+
+    /**
+     * A tap in the middle third of a story pauses it, and another plays it on, with a mark that
+     * says which ({@link app.hushgram.extension.instagram.stories.StoryTaps}, #887). Read at each
+     * tap. Off to start.
+     */
+    public static final BooleanSetting STORY_MIDDLE_TAP_PAUSE =
+            new BooleanSetting("hushgram_story_middle_tap_pause", FALSE);
+
+    /**
+     * A double tap on the left or right of a video story moves it back or ahead by
+     * {@link #STORY_DOUBLE_TAP_SKIP_SECONDS} ({@link app.hushgram.extension.instagram.stories.StoryTaps},
+     * #887). Read at each tap. Off to start.
+     */
+    public static final BooleanSetting STORY_DOUBLE_TAP_SKIP =
+            new BooleanSetting("hushgram_story_double_tap_skip", FALSE);
+
+    /** How far a double tap moves a video story, in seconds (#887): 1 to 30, 10 to start. */
+    public static final IntegerSetting STORY_DOUBLE_TAP_SKIP_SECONDS =
+            new IntegerSetting("hushgram_story_double_tap_skip_seconds", 10, false, parent(STORY_DOUBLE_TAP_SKIP))
+                    .withRange(1, 30);
+
+    /**
+     * A button on the left and right edges of a story moves to the story before or after
+     * ({@link app.hushgram.extension.instagram.stories.StoryMoveButtons}, #887). Read each time the
+     * story viewer comes on screen. Off to start.
+     */
+    public static final BooleanSetting STORY_MOVE_BUTTONS =
+            new BooleanSetting("hushgram_story_move_buttons", FALSE);
 
     /**
      * The Send message box stays off the bottom of other people's stories
@@ -436,12 +541,47 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_story_share_button", FALSE);
 
     /**
+     * The comments that float over a story, the faces of the people who wrote them and the preview
+     * of the newest stay off it (#826, {@link app.hushgram.extension.instagram.stories.StoryReplyBox}).
+     * Read before each frame. Off to start.
+     */
+    public static final BooleanSetting HIDE_STORY_COMMENTS =
+            new BooleanSetting("hushgram_hide_story_comments", FALSE);
+
+    /**
+     * How high the line a story shows for writing a comment sits (#826,
+     * {@link app.hushgram.extension.instagram.stories.StoryCommentLine}). Starts where Instagram puts
+     * it. Read before each frame.
+     */
+    public static final EnumSetting<app.hushgram.extension.instagram.stories.StoryCommentLine> STORY_COMMENT_LINE =
+            new EnumSetting<>("hushgram_story_comment_line",
+                    app.hushgram.extension.instagram.stories.StoryCommentLine.INSTAGRAM);
+
+    /**
      * The row along a story's bottom moves down off the story when a large font or display size makes
      * it cover the story ({@link app.hushgram.extension.instagram.stories.StoryButtonsRoom}). Read before
      * each frame, and the row goes back the frame after it turns off. On to start.
      */
     public static final BooleanSetting KEEP_STORY_BUTTONS_BELOW =
             new BooleanSetting("hushgram_keep_story_buttons_below", TRUE);
+
+    /**
+     * Where a story card leaves black space above and below it, the header with the progress bar moves
+     * up into it and the row along the story's bottom moves down to the bottom
+     * ({@link app.hushgram.extension.instagram.stories.StoryButtonsRoom}, #902). Read before each frame,
+     * and both go back the frame after it turns off. Off to start.
+     */
+    public static final BooleanSetting STORY_CONTROLS_OFF_STORY =
+            new BooleanSetting("hushgram_story_controls_off_story", FALSE);
+
+    /**
+     * Under {@link #STORY_CONTROLS_OFF_STORY}: with the whole header up above the story, the progress
+     * bar stays on top with the name row under it, the order Instagram draws them in, instead of the
+     * name row going on top ({@link app.hushgram.extension.instagram.stories.StoryButtonsRoom}, #902).
+     * Read before each frame. Off to start.
+     */
+    public static final BooleanSetting STORY_PROGRESS_ABOVE_NAME =
+            new BooleanSetting("hushgram_story_progress_above_name", FALSE, parent(STORY_CONTROLS_OFF_STORY));
 
     /**
      * The font files picked in settings show up in the story text editor alongside Instagram's own fonts
@@ -547,6 +687,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_feed_taps_stay_in_feed", FALSE);
 
     /**
+     * With {@link #TAP_FEED_VIDEO_TO_PAUSE} on, only a tap in the middle of a feed video, where Instagram draws its play
+     * button, pauses or plays it, and a tap anywhere else goes to Instagram, which opens Reels unless
+     * {@link #FEED_TAPS_STAY_IN_FEED} keeps it in the feed (#706,
+     * {@link app.hushgram.extension.instagram.feed.FeedTapPause}). Off to start.
+     */
+    public static final BooleanSetting FEED_TAP_MIDDLE_ONLY =
+            new BooleanSetting("hushgram_feed_tap_middle_only", FALSE, parent(TAP_FEED_VIDEO_TO_PAUSE));
+
+    /**
      * A press held on a video in a feed plays it at 2x until the finger lifts, with Instagram's own
      * speed-up ({@link app.hushgram.extension.instagram.feed.FeedHoldSpeed}). Off to start.
      */
@@ -571,6 +720,16 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hold_feed_video_keep_long", FALSE, parent(HOLD_FEED_VIDEO_KEEP));
 
     /**
+     * A feed video {@link #HOLD_FEED_VIDEO_KEEP} keeps at 2x after the lift wears HushGram's 2x label across its top,
+     * and keeps the look it has while held, until its speed goes back to normal
+     * ({@link app.hushgram.extension.instagram.feed.FeedHoldSpeed#keptLabel},
+     * {@link app.hushgram.extension.instagram.feed.FeedHoldSpeed#showsKept}). Read on every lift, so it needs no
+     * restart. Off to start (#860).
+     */
+    public static final BooleanSetting HOLD_FEED_VIDEO_KEEP_BADGE =
+            new BooleanSetting("hushgram_hold_feed_video_keep_badge", FALSE, parent(HOLD_FEED_VIDEO_KEEP));
+
+    /**
      * A feed video held for 2x under {@link #HOLD_FEED_VIDEO_FAST} keeps its look: the name over it
      * stays, and Instagram's 2x and time labels don't come up
      * ({@link app.hushgram.extension.instagram.feed.FeedHoldSpeed#keepsLook}). Read on every press, so
@@ -578,6 +737,15 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HOLD_FEED_VIDEO_KEEP_NAME =
             new BooleanSetting("hushgram_hold_feed_video_keep_name", FALSE, parent(HOLD_FEED_VIDEO_FAST));
+
+    /**
+     * With {@link #HOLD_FEED_VIDEO_FAST} on, a hold on the middle third of a feed video pauses it until the finger
+     * lifts, and only a hold on its left or right third plays it at 2x (#639,
+     * {@link app.hushgram.extension.instagram.feed.FeedHoldSpeed#middlePauses}). Read on every press, so it needs no
+     * restart. Off to start.
+     */
+    public static final BooleanSetting HOLD_FEED_VIDEO_MIDDLE_PAUSES =
+            new BooleanSetting("hushgram_hold_feed_video_middle_pauses", FALSE, parent(HOLD_FEED_VIDEO_FAST));
 
     /**
      * A seek bar along the bottom of the video playing in a feed, which moves the video to where a
@@ -593,6 +761,14 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting FEED_SEEK_BUTTON =
             new BooleanSetting("hushgram_feed_seek_button", FALSE);
+
+    /**
+     * No seek bar, toggle button or time on a feed post that isn't a video but plays a song, a photo or a
+     * carousel of photos (#912, {@link app.hushgram.extension.instagram.feed.FeedSeekBar}). Videos keep theirs.
+     * Read as the bar updates. Off to start.
+     */
+    public static final BooleanSetting FEED_SEEK_SKIP_MUSIC_PHOTOS =
+            new BooleanSetting("hushgram_feed_seek_bar_skip_music_photos", FALSE, parentsAny(FEED_SEEK_BAR, FEED_SEEK_BUTTON));
 
     /**
      * How the seek bar on feed videos looks (#471, {@link app.hushgram.extension.instagram.feed.GlassSeekBar}):
@@ -623,6 +799,31 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting FEED_SEEK_TIME_LEFT =
             new BooleanSetting("hushgram_feed_seek_bar_time_left", FALSE, parent(FEED_SEEK_TIME));
+
+    /**
+     * The time over the feed seek bar sits in the bottom start corner, under Instagram's tags button,
+     * instead of over the bar's middle (#711). Read as the bar updates. Off to start.
+     */
+    public static final BooleanSetting FEED_SEEK_TIME_UNDER_TAGS =
+            new BooleanSetting("hushgram_feed_seek_bar_time_under_tags", FALSE, parent(FEED_SEEK_TIME));
+
+    /**
+     * The time over the feed seek bar sits in the video's top end corner instead, under anything
+     * Instagram shows there, like its countdown or a carousel's count (#788). Rests while
+     * {@link #FEED_SEEK_TIME_UNDER_TAGS} is on, which wins over it, so the two can't both look on.
+     * Read as the bar updates. Off to start.
+     */
+    public static final BooleanSetting FEED_SEEK_TIME_TOP =
+            new BooleanSetting("hushgram_feed_seek_bar_time_top", FALSE, new Setting.Availability() {
+                @Override public boolean isAvailable() {
+                    return FEED_SEEK_TIME.savedValue() && FEED_SEEK_TIME.isAvailable()
+                            && !FEED_SEEK_TIME_UNDER_TAGS.savedValue();
+                }
+
+                @Override public List<Setting<?>> getParentSettings() {
+                    return Collections.singletonList(FEED_SEEK_TIME);
+                }
+            });
 
     /**
      * A double tap on the left or right third of the video playing in a feed moves it back or ahead
@@ -662,6 +863,21 @@ public class Settings extends BaseSettings {
     public static final IntegerSetting FEED_AUTO_SCROLL_SECONDS =
             new IntegerSetting("hushgram_feed_auto_scroll_seconds", 6, false, parent(FEED_AUTO_SCROLL))
                     .withRange(3, 30);
+
+    /**
+     * Blocking someone takes their posts out of Home as soon as the block goes through, instead of
+     * after Home is refreshed (#861, {@link app.hushgram.extension.instagram.feed.BlockedPosts}). Off to start.
+     */
+    public static final BooleanSetting HIDE_BLOCKED_POSTS =
+            new BooleanSetting("hushgram_hide_blocked_posts", FALSE);
+
+    /**
+     * The message Instagram shows at the bottom of the screen once a block is sent doesn't show (#888,
+     * {@link app.hushgram.extension.instagram.feed.BlockedPosts#skipsMessage}). The block itself goes
+     * through as always. Off to start.
+     */
+    public static final BooleanSetting SKIP_BLOCK_MESSAGE =
+            new BooleanSetting("hushgram_skip_block_message", FALSE);
 
     /**
      * A long press on a feed photo shows it zoomed in around the finger until the finger lifts, in
@@ -1026,6 +1242,22 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_double_tap_hidden_chats", FALSE);
 
     /**
+     * Groups of chats you name yourself, kept on the phone
+     * ({@link app.hushgram.extension.instagram.direct.ChatGroups}, discussion #838): a chat's long
+     * press menu files it in one, a chat in a group leaves the main inbox, and a long press on
+     * Messages' button shows one group by itself. Off to start.
+     */
+    public static final BooleanSetting CHAT_GROUPS =
+            new BooleanSetting("hushgram_chat_groups", FALSE);
+
+    /**
+     * The chats in {@link #CHAT_GROUPS}' groups, one line each. It isn't kept while HushGram is
+     * paused, and a backup leaves it out like the hidden chats.
+     */
+    public static final StringSetting GROUPED_CHATS =
+            new StringSetting("hushgram_grouped_chats", "", false, false);
+
+    /**
      * What unlocks the messages: the phone's lock, a HushGram PIN
      * ({@link app.hushgram.extension.instagram.direct.PinLock}), or on Android 11 and up the
      * fingerprint or face alone. It isn't a switch, and a backup leaves it out, since a restored
@@ -1170,6 +1402,14 @@ public class Settings extends BaseSettings {
      * Off to start.
      */
     public static final BooleanSetting EXPORT_CHAT = new BooleanSetting("hushgram_export_chat", FALSE);
+
+    /**
+     * Holding a chat message with link buttons, the kind automated accounts send under a text or a
+     * card, offers Copy link, which copies where a button goes without opening it
+     * ({@link app.hushgram.extension.instagram.direct.ChatButtonLinks}, #852). Read each time a
+     * message is held. Off to start.
+     */
+    public static final BooleanSetting COPY_CHAT_BUTTON_LINKS = new BooleanSetting("hushgram_copy_chat_button_links", FALSE);
 
     /**
      * A call started from a chat waits for a question first
@@ -1340,6 +1580,13 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting ASK_BEFORE_FOLLOW = new BooleanSetting("hushgram_ask_before_follow", FALSE);
 
     /**
+     * A follow that would open Instagram's "Review this account before following" sheet follows at
+     * once, as the sheet's Follow button would ({@link app.hushgram.extension.instagram.profile.FollowReview}).
+     * Off to start (#867).
+     */
+    public static final BooleanSetting SKIP_FOLLOW_REVIEW = new BooleanSetting("hushgram_skip_follow_review", FALSE);
+
+    /**
      * Keeps the follow requests a follow button shows as Requested, for the Sent follow requests page
      * ({@link app.hushgram.extension.instagram.profile.SentRequests}, #690). Read at each status, so no
      * restart. Off to start.
@@ -1376,6 +1623,18 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting MARK_STORIES_SEEN =
             new BooleanSetting("hushgram_mark_stories_seen", FALSE);
+
+    /**
+     * Under {@link #VIEW_STORIES_ANONYMOUSLY}: liking a story whose view is held back, replying to it
+     * or sending it a quick reaction lets that story's view go first, as Mark as seen would, so the
+     * like or reply doesn't come from someone Instagram never saw watch it
+     * ({@link app.hushgram.extension.instagram.stories.StoryAnswerSeen}, #876). Read each time a
+     * like, reply or reaction goes and each time a batch of views goes to be sent, so a change
+     * applies to the next one. On to start, so turning on anonymous viewing never lets a like or reply
+     * go from someone Instagram didn't see watch; it does nothing while views aren't held back.
+     */
+    public static final BooleanSetting MARK_STORY_SEEN_ON_LIKE_OR_REPLY =
+            new BooleanSetting("hushgram_mark_story_seen_on_like_or_reply", TRUE, parent(VIEW_STORIES_ANONYMOUSLY));
 
     /**
      * Stories you watch while views are held back still turn gray on this phone
@@ -1564,6 +1823,21 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HIDE_STORY_RECAPS =
             new BooleanSetting("hushgram_hide_story_recaps", FALSE);
+
+    /**
+     * Accounts that are live right now, left out of the stories tray at the top of Home as the tray's
+     * response is read (#886). Off to start.
+     */
+    public static final BooleanSetting HIDE_TRAY_LIVE =
+            new BooleanSetting("hushgram_hide_tray_live", FALSE);
+
+    /**
+     * Accounts whose stories you've all watched, left out of the stories tray at the top of Home and
+     * the story viewer it opens ({@link app.hushgram.extension.instagram.stories.WatchedStories},
+     * #940). Off to start. Read each time the tray hands out its reels.
+     */
+    public static final BooleanSetting HIDE_WATCHED_STORIES =
+            new BooleanSetting("hushgram_hide_watched_stories", FALSE);
 
     /**
      * Nothing in the stories tray at the top of Home loads: its items and the reels it fetches after
@@ -1824,7 +2098,8 @@ public class Settings extends BaseSettings {
 
     /**
      * Meta AI's target ("hatch", shown as Muse on some accounts) in the row at the bottom of the
-     * share sheet. The row is built each time the sheet opens. Off to start.
+     * share sheet, and its cell in the sheet's grid of people (#879). Both are built each time the
+     * sheet opens, and the grid's cell again on each search. Off to start.
      */
     public static final BooleanSetting HIDE_META_AI_SHARE_TARGET =
             new BooleanSetting("hushgram_hide_meta_ai_share_target", FALSE);
@@ -1854,9 +2129,27 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting HIDE_META_AI_BLEND =
             new BooleanSetting("hushgram_hide_meta_ai_blend", FALSE);
 
+    /**
+     * Meta AI's tool credit at the top of a story (Restyled with Meta AI and its Try it link, and the
+     * like), one of the lines the story's header cycles through, and the restyle credit in a reel's
+     * byline and pill row. Music, effects, the AI info label and its other lines stay. Off to start,
+     * like every part added to Hide Meta AI after its first two. The key keeps its first name, so a
+     * saved choice carries over.
+     */
+    public static final BooleanSetting HIDE_META_AI_STORY_CREDIT =
+            new BooleanSetting("hushgram_hide_meta_ai_story_credit", FALSE);
+
     /** The grid of posts and reels under the Search tab's bar. Search and its results stay. Off to start. */
     public static final BooleanSetting HIDE_EXPLORE_GRID =
             new BooleanSetting("hushgram_hide_explore_grid", FALSE);
+
+    /**
+     * The tall reels, one tile wide and two rows high, that {@link app.hushgram.extension.instagram.explore.ExploreGrid}
+     * leaves out of Explore's grid with the posts in their block (#880). Pages read after the
+     * switch changes follow it. Off to start.
+     */
+    public static final BooleanSetting HIDE_EXPLORE_TALL_REELS =
+            new BooleanSetting("hushgram_hide_explore_tall_reels", FALSE);
 
     /**
      * The Suggested for you accounts {@link app.hushgram.extension.instagram.explore.SearchSuggestions}
@@ -1871,6 +2164,22 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HIDE_SEARCH_RECOMMENDATIONS =
             new BooleanSetting("hushgram_hide_search_recommendations", FALSE);
+
+    /**
+     * Search results keep only the posts Instagram dates from {@link #SEARCH_DATE_FROM} through
+     * {@link #SEARCH_DATE_TO} ({@link app.hushgram.extension.instagram.explore.SearchDates}, #898).
+     * It filters what Instagram sent back. Off to start.
+     */
+    public static final BooleanSetting FILTER_SEARCH_BY_DATE =
+            new BooleanSetting("hushgram_filter_search_by_date", FALSE);
+
+    /** The first day search results keep, saved as yyyy-MM-dd, or blank for today. */
+    public static final StringSetting SEARCH_DATE_FROM =
+            new StringSetting("hushgram_search_date_from", "", parent(FILTER_SEARCH_BY_DATE));
+
+    /** The last day search results keep, saved as yyyy-MM-dd, or blank for today. */
+    public static final StringSetting SEARCH_DATE_TO =
+            new StringSetting("hushgram_search_date_to", "", parent(FILTER_SEARCH_BY_DATE));
 
     /**
      * What you open from search stays out of Recent, in the app's cache and on Instagram's side
@@ -1928,6 +2237,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_split_notes_row", FALSE, true);
 
     /**
+     * The Primary and General tabs at the top of your messages, the ones professional accounts get
+     * ({@link app.hushgram.extension.instagram.direct.InboxTabs}). Instagram reads its test when
+     * your messages are first set up and when the app starts, so a change takes a restart. Off to
+     * start.
+     */
+    public static final BooleanSetting INBOX_TABS =
+            new BooleanSetting("hushgram_inbox_tabs", FALSE, true);
+
+    /**
      * The search bar at the top of your messages, the Meta AI one included
      * ({@link app.hushgram.extension.instagram.direct.InboxSearchBar}). Read each time Instagram
      * works out your messages again, so a change shows the next time they update. Off to start.
@@ -1979,12 +2297,36 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_share_sheet_search", FALSE);
 
     /**
+     * The people on the share sheet while its search bar is empty (#899,
+     * {@link app.hushgram.extension.instagram.share.ShareSheet#people}): they show once you type.
+     * With {@link #HIDE_SHARE_SHEET_SEARCH} on too they stay, since there's nowhere to type. Off to start.
+     */
+    public static final BooleanSetting HIDE_SHARE_SHEET_PEOPLE =
+            new BooleanSetting("hushgram_hide_share_sheet_people", FALSE);
+
+    /**
      * The buttons the share sheet leaves out of its row of round buttons under the people, by the
      * name the sheet gives each, comma separated ({@link app.hushgram.extension.instagram.share.ShareSheetActions},
      * #252). Empty hides none, so every button shows to start.
      */
     public static final StringSetting HIDDEN_SHARE_SHEET_BUTTONS =
             new StringSetting("hushgram_hidden_share_sheet_buttons", "");
+
+    /**
+     * As many people as fit in the popup's box in the row a long press on Share opens, where
+     * Instagram shows four (discussion #811, {@link app.hushgram.extension.instagram.share.QuickSend}).
+     * Off to start.
+     */
+    public static final BooleanSetting MORE_QUICK_SEND_PEOPLE =
+            new BooleanSetting("hushgram_more_quick_send_people", FALSE);
+
+    /**
+     * The row of people a long press on Share opens, for accounts Instagram's server test leaves it
+     * off for (#889, {@link app.hushgram.extension.instagram.share.QuickSend#enabled}). Read each
+     * time the Share button is set up or pressed. Off to start.
+     */
+    public static final BooleanSetting QUICK_SEND =
+            new BooleanSetting("hushgram_quick_send", FALSE);
 
     /**
      * The Repost button under posts and beside reels, with its count: every post and reel reads as
@@ -2066,6 +2408,14 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting FIT_REEL_SCREEN =
             new BooleanSetting("hushgram_fit_reel_screen", FALSE);
 
+    /**
+     * A video reel stays black until its video starts instead of showing its cover picture first (#740,
+     * {@link app.hushgram.extension.instagram.reels.ReelCover}). A cover Instagram puts on top stays. Read as
+     * each reel binds, so no restart. Off to start.
+     */
+    public static final BooleanSetting HIDE_REEL_COVER =
+            new BooleanSetting("hushgram_hide_reel_cover", FALSE);
+
     /** The same on Home, while its tab is selected and Reels isn't showing. Off to start. */
     public static final BooleanSetting FULL_SCREEN_HOME =
             new BooleanSetting("hushgram_full_screen_home", FALSE);
@@ -2073,6 +2423,27 @@ public class Settings extends BaseSettings {
     /** The same on your messages and in a chat (#288). Off to start. */
     public static final BooleanSetting FULL_SCREEN_MESSAGES =
             new BooleanSetting("hushgram_full_screen_messages", FALSE);
+
+    /** The same while a story shows, wherever it opened from (#187). Off to start. */
+    public static final BooleanSetting FULL_SCREEN_STORIES =
+            new BooleanSetting("hushgram_full_screen_stories", FALSE);
+
+    /** The same on Explore, while its tab is selected and Reels isn't showing (#187). Off to start. */
+    public static final BooleanSetting FULL_SCREEN_EXPLORE =
+            new BooleanSetting("hushgram_full_screen_explore", FALSE);
+
+    /** The same on your profile, while its tab is selected (#187). Off to start. */
+    public static final BooleanSetting FULL_SCREEN_PROFILE =
+            new BooleanSetting("hushgram_full_screen_profile", FALSE);
+
+    /**
+     * Home's feed runs up behind the status bar instead of stopping under a strip of its own color, with
+     * Home's top bar kept clear of the clock (#919, {@link
+     * app.hushgram.extension.instagram.reels.StatusBarRoom}). Every other screen keeps Instagram's room
+     * for the bar. Read as the screen changes, so no restart. Off to start.
+     */
+    public static final BooleanSetting SEE_THROUGH_STATUS_BAR =
+            new BooleanSetting("hushgram_see_through_status_bar", FALSE);
 
     /**
      * Stories over the whole screen (#436): on a screen taller than 9:16 a story shows behind the
@@ -2084,14 +2455,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_fill_story_screen", FALSE);
 
     /**
-     * Which bars the three switches above hide (#231): both to start, or only the status bar or only the
-     * navigation bar ({@link app.hushgram.extension.instagram.reels.HiddenBars}). Read each time a
-     * screen hides them.
+     * Which bars the full screen switches above hide (#231): both to start, or only the status bar or
+     * only the navigation bar ({@link app.hushgram.extension.instagram.reels.HiddenBars}). Read each
+     * time a screen hides them.
      */
     public static final EnumSetting<app.hushgram.extension.instagram.reels.HiddenBars> FULL_SCREEN_HIDES =
             new EnumSetting<>("hushgram_full_screen_hides",
                     app.hushgram.extension.instagram.reels.HiddenBars.BOTH,
-                    parentsAny(FULL_SCREEN_REELS, FULL_SCREEN_HOME, FULL_SCREEN_MESSAGES));
+                    parentsAny(FULL_SCREEN_REELS, FULL_SCREEN_HOME, FULL_SCREEN_MESSAGES, FULL_SCREEN_STORIES,
+                            FULL_SCREEN_EXPLORE, FULL_SCREEN_PROFILE));
 
     /**
      * Under {@link #GLASS_TAB_BAR}: the pill blurs what's behind it, on Android 12 and newer. Off, or
@@ -2170,6 +2542,14 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting GLASS_TAB_BAR_KEEP_SIZE =
             new BooleanSetting("hushgram_glass_tab_bar_keep_size", FALSE, true, parent(GLASS_TAB_BAR_LIQUID));
+
+    /**
+     * Under {@link #GLASS_TAB_BAR_LIQUID}: Search stays in the pill with the other tabs, where Instagram put it,
+     * rather than in a glass circle of its own beside the pill (#875). The compact row then shrinks to whichever
+     * tab you're on, Search too. Read as the bar is built, so a change asks for a restart. Off to start.
+     */
+    public static final BooleanSetting GLASS_TAB_BAR_SEARCH_IN_PILL =
+            new BooleanSetting("hushgram_glass_tab_bar_search_in_pill", FALSE, true, parent(GLASS_TAB_BAR_LIQUID));
 
     /**
      * Under {@link #GLASS_TAB_BAR_LIQUID}: a finger held on the bubble, or sliding it across the tabs, swells it
@@ -2262,6 +2642,36 @@ public class Settings extends BaseSettings {
     public static final IntegerSetting GLASS_TAB_BAR_OPACITY =
             new IntegerSetting("hushgram_glass_tab_bar_opacity_percent", 100, false, parent(GLASS_TAB_BAR))
                     .withRange(0, 150);
+
+    /**
+     * Under {@link #GLASS_TAB_BAR}: the color the pill's glass is tinted ({@link app.hushgram.extension.instagram.misc.GlassTint},
+     * #875). Starts on Instagram's own colors, the glass the bar has always had. The Material look draws the pill in
+     * its own colors, so the choice rests while that's on, unless the liquid look, which wins over it, is on too.
+     * Read as the pill draws, so a change shows on the bar without a restart.
+     */
+    public static final EnumSetting<app.hushgram.extension.instagram.misc.GlassTint> GLASS_TAB_BAR_TINT =
+            new EnumSetting<>("hushgram_glass_tab_bar_tint",
+                    app.hushgram.extension.instagram.misc.GlassTint.INSTAGRAM, false, glassTintAvailability());
+
+    /**
+     * The color typed for Custom under {@link #GLASS_TAB_BAR_TINT} (#875), {@code #RRGGBB}. Empty to start, which
+     * leaves Custom on Instagram's colors. Rests with the tint, and shows on the bar without a restart.
+     */
+    public static final StringSetting GLASS_TAB_BAR_TINT_CUSTOM =
+            new StringSetting("hushgram_glass_tab_bar_tint_custom", "", false, glassTintAvailability());
+
+    /** The glass tab bar on, and the pill not drawn by the Material look in its own colors (#875). */
+    private static Setting.Availability glassTintAvailability() {
+        return new Setting.Availability() {
+            @Override public boolean isAvailable() {
+                return GLASS_TAB_BAR.savedValue() && (GLASS_TAB_BAR_LIQUID.savedValue() || !GLASS_TAB_BAR_MATERIAL.savedValue());
+            }
+
+            @Override public List<Setting<?>> getParentSettings() {
+                return Collections.singletonList(GLASS_TAB_BAR);
+            }
+        };
+    }
 
     /**
      * Under {@link #GLASS_TAB_BAR_REFRACT}: how far the pill's rim bends what's behind it, in percent of the
@@ -2365,6 +2775,20 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting SAVED_FAST_SCROLL = new BooleanSetting("hushgram_saved_fast_scroll", FALSE);
 
     /**
+     * The same handle at the right edge of Home's feed while it scrolls
+     * ({@link app.hushgram.extension.instagram.misc.SavedFastScroll}, #826). Read on every scroll, so it
+     * takes no restart. Off to start.
+     */
+    public static final BooleanSetting FAST_SCROLL_HOME = new BooleanSetting("hushgram_fast_scroll_home", FALSE);
+
+    /**
+     * The same handle at the right edge of a chat's messages while they scroll
+     * ({@link app.hushgram.extension.instagram.misc.SavedFastScroll}, #826). Read on every scroll, so it
+     * takes no restart. Off to start.
+     */
+    public static final BooleanSetting FAST_SCROLL_CHATS = new BooleanSetting("hushgram_fast_scroll_chats", FALSE);
+
+    /**
      * Leaves the + for a new collection off the top of both Saved screens
      * ({@link app.hushgram.extension.instagram.misc.SavedHome}, #762). Your collections stay. Read each
      * time a Saved screen sets up its top bar, so it takes no restart. Off to start.
@@ -2414,12 +2838,29 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_stop_background_fetch", FALSE);
 
     /**
+     * Instagram's account authenticator answers Android's account feature checks at once, so Android's
+     * account service lets go of it instead of keeping it running for up to 15 minutes
+     * ({@link app.hushgram.extension.instagram.misc.Heartbeat#answerAccountFeatures}, #341). Read each time
+     * Android asks. Off to start.
+     */
+    public static final BooleanSetting ANSWER_ACCOUNT_CHECKS =
+            new BooleanSetting("hushgram_answer_account_checks", FALSE);
+
+    /**
      * Instagram's windows ask Android for the display's fastest mode at the resolution it runs at
      * ({@link app.hushgram.extension.instagram.misc.RefreshRate}). Read as each activity resumes, so
      * no restart. Off to start.
      */
     public static final BooleanSetting HIGHEST_REFRESH_RATE =
             new BooleanSetting("hushgram_highest_refresh_rate", FALSE);
+
+    /**
+     * A playing video's view asks Android for the video's own frame rate, Android 15 and up (#868,
+     * {@link app.hushgram.extension.instagram.misc.VideoFrameRate}). Read before each frame, so no
+     * restart. Off to start.
+     */
+    public static final BooleanSetting MATCH_VIDEO_FRAME_RATE =
+            new BooleanSetting("hushgram_match_video_frame_rate", FALSE);
 
     /**
      * Every emoji draws in Google's style: EmojiCompat is asked to replace every emoji it knows
@@ -2480,6 +2921,38 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting ACCENT_ICONS =
             new BooleanSetting("hushgram_accent_icons", FALSE, true, parent(ACCENT_COLOR));
+
+    /**
+     * Under {@link #ACCENT_ICONS}: Instagram's primary text, names, captions and titles, takes the
+     * icons' shade of the picked color too (#187, {@link app.hushgram.extension.instagram.misc.AccentTheme}).
+     * Secondary text stays gray. A change shows after a restart. Off to start.
+     */
+    public static final BooleanSetting ACCENT_TEXT =
+            new BooleanSetting("hushgram_accent_text", FALSE, true, parent(ACCENT_ICONS));
+
+    /**
+     * Under {@link #ACCENT_TEXT}: Instagram's gray text, times, labels and second lines, takes a softer
+     * shade of the picked color too (#8, {@link app.hushgram.extension.instagram.misc.AccentTheme}).
+     * A change shows after a restart. Off to start.
+     */
+    public static final BooleanSetting ACCENT_SUBTEXT =
+            new BooleanSetting("hushgram_accent_subtext", FALSE, true, parent(ACCENT_TEXT));
+
+    /**
+     * Under {@link #ACCENT_COLOR}: the buttons beside a reel and their counts, white over the video,
+     * take the picked color too (#187, {@link app.hushgram.extension.instagram.misc.AccentTheme#reelButtons(int)}).
+     * A change shows after a restart. Off to start.
+     */
+    public static final BooleanSetting ACCENT_REELS =
+            new BooleanSetting("hushgram_accent_reels", FALSE, true, parent(ACCENT_COLOR));
+
+    /**
+     * Under {@link #ACCENT_COLOR}: Saved's filters take the picked color, a border and title on the
+     * others and a fill on the one you're on (#187,
+     * {@link app.hushgram.extension.instagram.misc.AccentTheme#savedFilter}). Off to start.
+     */
+    public static final BooleanSetting ACCENT_PILLS =
+            new BooleanSetting("hushgram_accent_pills", FALSE, true, parent(ACCENT_COLOR));
 
     /**
      * Under {@link #ACCENT_COLOR}: the gradient on story rings runs through the picked color instead
@@ -2678,6 +3151,15 @@ public class Settings extends BaseSettings {
                     app.hushgram.extension.instagram.profile.FollowLabelPlace.UNDER_COUNTS, parent(FRIENDSHIP_STATUS_CHIP));
 
     /**
+     * Show if a profile follows you as an icon in the profile's top bar, just before its menu (#842):
+     * a green check when the account follows you and a red cross when it doesn't, instead of the label
+     * by the name or the chip. Off to start, and greyed while {@link #SHOW_FRIENDSHIP_STATUS} is off.
+     * Read each time Instagram binds a profile's name.
+     */
+    public static final BooleanSetting FOLLOW_ICON_AT_TOP =
+            new BooleanSetting("hushgram_follow_icon_at_top", FALSE, parent(SHOW_FRIENDSHIP_STATUS));
+
+    /**
      * Doesn't follow you on the rows of your own Following list
      * ({@link app.hushgram.extension.instagram.profile.FollowingList}). Off to start. Read each time
      * Instagram binds a row of a follow list.
@@ -2718,6 +3200,23 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting NOTIFY_UNFOLLOWS =
             new BooleanSetting("hushgram_notify_unfollows", FALSE, parent(TRACK_UNFOLLOWERS));
+
+    /**
+     * Hold a tab at the top of a Followers or Following list to show everyone, only public accounts or
+     * only private accounts in it (#847) ({@link app.hushgram.extension.instagram.profile.FollowListFilter}).
+     * Off to start. Read each time Instagram binds a row or rebuilds the rows of a follow list.
+     */
+    public static final BooleanSetting FOLLOW_LIST_FILTER =
+            new BooleanSetting("hushgram_follow_list_filter", FALSE);
+
+    /**
+     * Since when each account on your own Followers and Following lists has followed you, or you them,
+     * counted from the first time HushGram saw the whole list (#847)
+     * ({@link app.hushgram.extension.instagram.profile.FollowDates}). Off to start. Read each time
+     * Instagram binds a row or rebuilds the rows of a follow list.
+     */
+    public static final BooleanSetting FOLLOW_DATES =
+            new BooleanSetting("hushgram_follow_dates", FALSE);
 
     /**
      * Suggested for you and the Discover people button on profiles
@@ -2805,6 +3304,16 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_featured_dot", FALSE);
 
     /**
+     * The heart's whole badge at the top of Home, its red dot and its popup with numbers: every count
+     * under the heart is answered 0
+     * ({@link app.hushgram.extension.instagram.profile.ProfileSuggestions#heartCounts}, #908). Your
+     * messages' badge is another one and stays. Read each time the badge counts are built, so off or
+     * paused, it's back with the next one. Off to start.
+     */
+    public static final BooleanSetting HIDE_HEART_BADGE =
+            new BooleanSetting("hushgram_hide_heart_badge", FALSE);
+
+    /**
      * The row of story highlights on profiles
      * ({@link app.hushgram.extension.instagram.profile.ProfileHighlights}). Read each time Instagram
      * lays out a profile's header, so a change shows on the next profile opened. Off to start.
@@ -2827,6 +3336,14 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HIDE_PROFILE_FOLLOW_BUTTONS =
             new BooleanSetting("hushgram_hide_profile_follow_buttons", FALSE);
+
+    /**
+     * Select all beside Select on Your activity's photo and video grids (#762,
+     * {@link app.hushgram.extension.instagram.profile.ActivitySelectAll}). Read each time a screen lays
+     * out, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting ACTIVITY_SELECT_ALL =
+            new BooleanSetting("hushgram_activity_select_all", FALSE);
 
     /**
      * The tabs Instagram leaves off other people's profiles, as Instagram's tab keys with commas between ({@link app.hushgram.extension.instagram.profile.ProfileTabs}):
@@ -3094,6 +3611,14 @@ public class Settings extends BaseSettings {
             new StringSetting("hushgram_reels_blocked_words", "", parent(HIDE_CAPTION_WORD_REELS));
 
     /**
+     * {@link #REELS_BLOCKED_WORDS} read as regular expressions (#883): each entry is matched as a
+     * case-insensitive pattern, and one that isn't valid or could keep the matcher busy as plain
+     * words. Only shows with {@link #HIDE_CAPTION_WORD_REELS}, and is off to start.
+     */
+    public static final BooleanSetting CAPTION_WORDS_AS_PATTERNS =
+            new BooleanSetting("hushgram_caption_words_regex", FALSE, parent(HIDE_CAPTION_WORD_REELS));
+
+    /**
      * {@link #REELS_BLOCKED_WORDS} on Home too: a post there whose caption holds one goes
      * ({@link app.hushgram.extension.instagram.feed.FeedSuggestions#homeItem}). Waits for
      * {@link #HIDE_CAPTION_WORD_REELS}, and is off to start (#192).
@@ -3149,6 +3674,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_low_view_reels", FALSE);
 
     /**
+     * Reels already watched, left out of the Reels tab when Instagram shows them again
+     * ({@link app.hushgram.extension.instagram.reels.SeenReels}). Reels are only remembered while
+     * it's on. Read as each reel is reached and each page of reels arrives, so it needs no restart.
+     * Off to start (#830).
+     */
+    public static final BooleanSetting HIDE_SEEN_REELS =
+            new BooleanSetting("hushgram_hide_seen_reels", FALSE);
+
+    /**
      * Under {@link #HIDE_LOW_VIEW_REELS}: the view count a reel needs to stay, typed as a number,
      * and 0 to leave views alone. Starts at 1,000. A value control, not a switch.
      */
@@ -3172,6 +3706,62 @@ public class Settings extends BaseSettings {
     public static final IntegerSetting MIN_REEL_LIKES =
             new IntegerSetting("hushgram_min_reel_likes", 10, false, parent(HIDE_LOW_VIEW_REELS))
                     .withRange(0, 100_000_000);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: the most likes a reel can have and stay, and 0 for no
+     * maximum, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MAX_REEL_LIKES =
+            new IntegerSetting("hushgram_max_reel_likes", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 999_999_999);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: the comments a reel needs to stay, and 0 to leave
+     * comments alone, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MIN_REEL_COMMENTS =
+            new IntegerSetting("hushgram_min_reel_comments", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 100_000_000);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: the most comments a reel can have and stay, and 0 for no
+     * maximum, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MAX_REEL_COMMENTS =
+            new IntegerSetting("hushgram_max_reel_comments", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 999_999_999);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: how many times a reel needs to have been shared to stay,
+     * and 0 to leave shares alone, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MIN_REEL_SHARES =
+            new IntegerSetting("hushgram_min_reel_shares", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 100_000_000);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: the most times a reel can have been shared and stay, and 0
+     * for no maximum, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MAX_REEL_SHARES =
+            new IntegerSetting("hushgram_max_reel_shares", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 999_999_999);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: how many times a reel needs to have been saved to stay,
+     * and 0 to leave saves alone, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MIN_REEL_SAVES =
+            new IntegerSetting("hushgram_min_reel_saves", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 100_000_000);
+
+    /**
+     * Under {@link #HIDE_LOW_VIEW_REELS}: the most times a reel can have been saved and stay, and 0
+     * for no maximum, the start (#780). A value control, not a switch.
+     */
+    public static final IntegerSetting MAX_REEL_SAVES =
+            new IntegerSetting("hushgram_max_reel_saves", 0, false, parent(HIDE_LOW_VIEW_REELS))
+                    .withRange(0, 999_999_999);
 
     /**
      * Under {@link #HIDE_LOW_VIEW_REELS}: the likes a reel needs for each 1,000 of its views, and 0
@@ -3272,6 +3862,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_send_saved_gifs", FALSE);
 
     /**
+     * A comment GIF's menu can keep it in HushGram's favorite GIFs, and any comment's menu gets
+     * Reply with a favorite GIF once there are some
+     * ({@link app.hushgram.extension.instagram.comment.CommentGifFavorites}, #931). Read at each
+     * menu, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting FAVORITE_COMMENT_GIFS =
+            new BooleanSetting("hushgram_favorite_comment_gifs", FALSE);
+
+    /**
      * The menu on someone's profile gets Save profile picture
      * ({@link app.hushgram.extension.instagram.download.ProfilePicture}). Off until enabled.
      */
@@ -3328,6 +3927,14 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_profile_picture_long_press", FALSE);
 
     /**
+     * A tap on the picture at the top of a profile with a story ring opens the story whenever
+     * Instagram has it, where Instagram sometimes opens the picture instead (#823,
+     * {@link app.hushgram.extension.instagram.download.ProfileRingTap}). Off until enabled.
+     */
+    public static final BooleanSetting RING_TAP_OPENS_STORY =
+            new BooleanSetting("hushgram_ring_tap_opens_story", FALSE);
+
+    /**
      * A voice message's menu in a chat gets Save
      * ({@link app.hushgram.extension.instagram.download.VoiceMessage}). Off until enabled.
      */
@@ -3360,12 +3967,53 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_comment_likes", FALSE);
 
     /**
+     * A comment in a post's or reel's comments leaves the AI label, "AI-generated profile" or "AI
+     * creator", out of the line with its name, and the dot before it (#787,
+     * {@link app.hushgram.extension.instagram.feed.CommentAiLabel}). Read as each comment row is
+     * built, so comments already on screen change the next time they're built. Off to start.
+     */
+    public static final BooleanSetting HIDE_COMMENT_AI_LABELS =
+            new BooleanSetting("hushgram_hide_comment_ai_labels", FALSE);
+
+    /**
      * A post's or reel's comments leave out the comment box at the bottom (#762,
      * {@link app.hushgram.extension.instagram.feed.CommentBox}). Read before each frame of a resumed
      * screen, so it needs no restart. Off to start.
      */
     public static final BooleanSetting HIDE_COMMENT_BOX =
             new BooleanSetting("hushgram_hide_comment_box", FALSE);
+
+    /**
+     * A post's or reel's comments leave out the Meta AI search prompt some sheets show above the
+     * comments (#869, {@link app.hushgram.extension.instagram.feed.CommentSheetExtras}). Read before
+     * each frame of a resumed screen, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting HIDE_COMMENT_SEARCH_PROMPT =
+            new BooleanSetting("hushgram_hide_comment_search_prompt", FALSE);
+
+    /**
+     * The comment box leaves out the gift button at its right end (#869,
+     * {@link app.hushgram.extension.instagram.feed.CommentSheetExtras}). Read before each frame of a
+     * resumed screen, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting HIDE_COMMENT_GIFT_BUTTON =
+            new BooleanSetting("hushgram_hide_comment_gift_button", FALSE);
+
+    /**
+     * The row above a post's or reel's comments leaves out the (i) button some sheets draw at its
+     * right end (#869, {@link app.hushgram.extension.instagram.feed.CommentAboutButton}). Read as the
+     * row is built, so the next comments opened change. Off to start.
+     */
+    public static final BooleanSetting HIDE_COMMENT_ABOUT_BUTTON =
+            new BooleanSetting("hushgram_hide_comment_about_button", FALSE);
+
+    /**
+     * A post's or reel's comments leave out the row that opens its comments from Facebook, "18
+     * comments from Facebook" in English (#869, {@link app.hushgram.extension.instagram.feed.CommentFacebookRow}).
+     * Read as the comment list is built, so the next comments opened change. Off to start.
+     */
+    public static final BooleanSetting HIDE_COMMENT_FACEBOOK_ROW =
+            new BooleanSetting("hushgram_hide_comment_facebook_row", FALSE);
 
     /**
      * The comment sheet leaves out the row of quick emoji above the comment box
@@ -3392,12 +4040,76 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_comment_search", FALSE);
 
     /**
+     * Opening the same post's or reel's comments again scrolls back to where you were in them
+     * ({@link app.hushgram.extension.instagram.comment.CommentPlace}), riding on Search comments' call
+     * from each comments screen. Read as each comments sheet opens. Off to start (#895).
+     */
+    public static final BooleanSetting COMMENT_KEEP_PLACE =
+            new BooleanSetting("hushgram_comment_keep_place", FALSE);
+
+    /**
      * The comment sheet opens without bringing the keyboard up on its own
      * ({@link app.hushgram.extension.instagram.feed.CommentKeyboard}). A tap in the box still brings
      * it up. Read each time a sheet opens, so it needs no restart. Off to start.
      */
     public static final BooleanSetting COMMENT_KEYBOARD_DOWN =
             new BooleanSetting("hushgram_comment_keyboard_down", FALSE);
+
+    /**
+     * Back on a photo opened from a comment closes the photo and leaves the comments sheet open
+     * ({@link app.hushgram.extension.instagram.comment.CommentPhotoBack}), instead of closing the
+     * sheet under the photo (#916). Read at each Back, so it needs no restart. On to start.
+     */
+    public static final BooleanSetting COMMENT_PHOTO_BACK =
+            new BooleanSetting("hushgram_comment_photo_back", TRUE);
+
+    /**
+     * A tap on a comment's body leaves the reply bar and the keyboard closed
+     * ({@link app.hushgram.extension.instagram.comment.CommentTapReply}). Reply under the comment
+     * still opens one (#917). Read at each tap, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting COMMENT_TAP_NO_REPLY =
+            new BooleanSetting("hushgram_comment_tap_no_reply", FALSE);
+
+    /**
+     * A tap on a comment's GIF or sticker opens it full screen
+     * ({@link app.hushgram.extension.instagram.comment.CommentGifFullScreen}) instead of starting a
+     * reply (#918). Read at each tap, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting COMMENT_GIF_FULL_SCREEN =
+            new BooleanSetting("hushgram_comment_gif_full_screen", FALSE);
+
+    /**
+     * A GIF opened full screen shows its name under it, with Copy name (#931). Read each time the
+     * screen opens, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting SHOW_FULL_SCREEN_GIF_NAMES =
+            new BooleanSetting("hushgram_show_full_screen_gif_names", FALSE);
+
+    /**
+     * A tap on a comment's photo opens it full screen with zoom
+     * ({@link app.hushgram.extension.instagram.comment.CommentPhotoZoom}) instead of Instagram's
+     * own view of it (#932). Read at each tap, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting ZOOM_COMMENT_PHOTOS =
+            new BooleanSetting("hushgram_zoom_comment_photos", FALSE);
+
+    /**
+     * Comments and post captions Instagram offers to translate are translated as they show, one a
+     * second, as if See translation had been tapped
+     * ({@link app.hushgram.extension.instagram.comment.AutoTranslate}). Read as each one shows, so
+     * it needs no restart. Off to start (#920).
+     */
+    public static final BooleanSetting AUTO_TRANSLATE_COMMENTS =
+            new BooleanSetting("hushgram_auto_translate_comments", FALSE);
+
+    /**
+     * The languages {@link #AUTO_TRANSLATE_COMMENTS} leaves alone: codes or names split at commas
+     * and new lines, read like {@link #REELS_KEPT_LANGUAGES}. Empty means none. A value control, not
+     * a switch.
+     */
+    public static final StringSetting AUTO_TRANSLATE_SKIP_LANGUAGES =
+            new StringSetting("hushgram_auto_translate_skip_languages", "", parent(AUTO_TRANSLATE_COMMENTS));
 
     /**
      * The Follow and Subscribe buttons beside the author's name on a feed post
@@ -3525,6 +4237,14 @@ public class Settings extends BaseSettings {
             new StringSetting("hushgram_hidden_menu_items", "");
 
     /**
+     * Interested shows in the three-dot menu of reels from accounts you follow and of posts Instagram
+     * leaves it off (#815, {@link app.hushgram.extension.instagram.feed.InterestedEverywhere}). Read as
+     * each menu opens, so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting INTERESTED_EVERYWHERE =
+            new BooleanSetting("hushgram_interested_everywhere", FALSE);
+
+    /**
      * "Watch again" on a feed reel's end card replays the reel in the feed instead of opening Reels
      * (#568, {@link app.hushgram.extension.instagram.feed.WatchAgain}). Read as each end card is set
      * up, so it needs no restart. Off to start.
@@ -3555,6 +4275,22 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting HIDE_CAPTIONS =
             new BooleanSetting("hushgram_hide_captions", FALSE);
+
+    /**
+     * The caption in the Reels viewer alone, leaving feed posts' captions (#893,
+     * {@link app.hushgram.extension.instagram.feed.HideCaptions}). Read like {@link #HIDE_CAPTIONS},
+     * so it needs no restart. Off to start.
+     */
+    public static final BooleanSetting HIDE_REEL_CAPTIONS =
+            new BooleanSetting("hushgram_hide_reel_captions", FALSE);
+
+    /**
+     * A reel's comments, opened from the Reels viewer, start with the reel's caption the way a post's
+     * comments do (#893, {@link app.hushgram.extension.instagram.feed.HideCaptions}). Read as the sheet
+     * opens. Off to start.
+     */
+    public static final BooleanSetting REEL_CAPTION_IN_COMMENTS =
+            new BooleanSetting("hushgram_reel_caption_in_comments", FALSE);
 
     /**
      * More of a feed post's caption before Instagram's "more" (#771,
@@ -3616,6 +4352,14 @@ public class Settings extends BaseSettings {
     /** The Follow button beside a reel's author in the Reels viewer. Off to start. */
     public static final BooleanSetting HIDE_REEL_FOLLOW_BUTTON =
             new BooleanSetting("hushgram_hide_reel_follow_button", FALSE);
+
+    /**
+     * The author's profile photo beside their name on a reel (#927). The name and the lines under it
+     * move into its place, and with {@link #REEL_POST_TIME_AGO} on the time and how long ago share
+     * one line. Off to start.
+     */
+    public static final BooleanSetting HIDE_REEL_AUTHOR_PHOTO =
+            new BooleanSetting("hushgram_hide_reel_author_photo", FALSE);
 
     /**
      * The pills on a reel that prompt you to make something (Edits, a template, a creative tool)
@@ -3774,6 +4518,21 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_reel_comment_button", FALSE);
 
     /**
+     * The More (three dots) button at the bottom of the right-hand column of a reel, a paged card's
+     * one included. Its menu goes with it. Off to start (#647).
+     */
+    public static final BooleanSetting HIDE_REEL_MORE_BUTTON =
+            new BooleanSetting("hushgram_hide_reel_more_button", FALSE);
+
+    /**
+     * The column of buttons beside a reel shows as a row next to the author's name
+     * ({@link app.hushgram.extension.instagram.reels.ReelButtonRow}, #904). Read before each frame.
+     * Off to start.
+     */
+    public static final BooleanSetting REEL_BUTTONS_IN_A_ROW =
+            new BooleanSetting("hushgram_reel_buttons_in_a_row", FALSE);
+
+    /**
      * The number under each button in the right-hand column of a reel, one switch per button, with
      * the button itself kept. The Like, Comment and Save button switches take their count too. Off to
      * start (#719).
@@ -3788,6 +4547,13 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_hide_reel_share_count", FALSE);
     public static final BooleanSetting HIDE_REEL_SAVE_COUNT =
             new BooleanSetting("hushgram_hide_reel_save_count", FALSE);
+
+    /**
+     * How many times a reel was played, under its comment count in the column beside it, when
+     * Instagram sent the number with the reel and its poster didn't hide counts. Off to start (#936).
+     */
+    public static final BooleanSetting SHOW_REEL_VIEW_COUNT =
+            new BooleanSetting("hushgram_show_reel_view_count", FALSE);
 
     /**
      * The big pause icon a paused reel shows in its middle, and the sound button beside it. The
@@ -3975,6 +4741,16 @@ public class Settings extends BaseSettings {
             new StringSetting("hushgram_like_animation", "", parent(CHANGE_LIKE_ANIMATION));
 
     /**
+     * The name of a picture or GIF of your own that pops up in place of the heart while
+     * {@link #CHANGE_LIKE_ANIMATION} is on (#937, {@link app.hushgram.extension.instagram.feed.LikePicture}).
+     * It wins over {@link #LIKE_ANIMATION}. Empty to start, which keeps the heart as it was, and so
+     * does a paused Instagram. Only the settings screen writes it, after the file's copy is in
+     * Instagram's files. A settings file leaves it out: the picture can't travel in one.
+     */
+    public static final StringSetting LIKE_PICTURE =
+            new StringSetting("hushgram_like_picture", "", false, false, null, parent(CHANGE_LIKE_ANIMATION));
+
+    /**
      * Reels is off the tab bar, and a start or a switch meant for it lands on Home. Instagram builds
      * its tab list as it starts, so a change takes a restart. Off to start.
      */
@@ -4090,6 +4866,14 @@ public class Settings extends BaseSettings {
             new StringSetting("hushgram_ghost_mode_picks", "");
 
     /**
+     * While Ghost mode is on, a like or a story reply does nothing and a toast says why (#876): a post's
+     * Like button and double tap, a story's heart and super like, a typed story reply and a quick
+     * reaction. It reads Ghost mode at each tap, so a change needs no restart. Off to start.
+     */
+    public static final BooleanSetting BLOCK_GHOST_ACTIONS =
+            new BooleanSetting("hushgram_block_ghost_actions", FALSE);
+
+    /**
      * A Search button on Home's header that opens Instagram's own Search tab, or with Hide the Search tab
      * on where the tabs swipe, Instagram's search screen ({@link app.hushgram.extension.instagram.reels.SearchHeaderButton}).
      * The header builds it as it draws, so a change takes a restart. Off to start.
@@ -4121,6 +4905,14 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting MENU_BUTTON_ON_HOME =
             new BooleanSetting("hushgram_menu_button_on_home", FALSE, true);
+
+    /**
+     * Log out last in the list of the menu button on Home's header (#850,
+     * {@link app.hushgram.extension.instagram.settings.HomeLogout}), which starts Instagram's own Log out.
+     * Read each time the list opens. Off to start.
+     */
+    public static final BooleanSetting LOGOUT_IN_HOME_MENU =
+            new BooleanSetting("hushgram_logout_in_home_menu", FALSE);
 
     /**
      * A clock on Home's header that opens the viewing history in one tap (#228,
@@ -4237,12 +5029,39 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_reel_above_comments", FALSE);
 
     /**
+     * With a reel's comments open, Instagram's sound button sits on the reel's bottom right corner, as
+     * on a feed video, instead of at the screen's edge on top of the comments (#928,
+     * {@link app.hushgram.extension.instagram.reels.ReelAboveComments}). Read on each layout of the
+     * reel above the comments. Off to start.
+     */
+    public static final BooleanSetting SOUND_BUTTON_ON_REEL =
+            new BooleanSetting("hushgram_sound_button_on_reel", FALSE);
+
+    /**
+     * With a landscape reel's comments open, the comments sheet moves up to the bottom of the video
+     * instead of leaving a gap under it (#928,
+     * {@link app.hushgram.extension.instagram.reels.ReelAboveComments}). Read once the sheet sits
+     * still after each layout of the reel above it. Off to start.
+     */
+    public static final BooleanSetting COMMENTS_UNDER_REEL =
+            new BooleanSetting("hushgram_comments_under_reel", FALSE);
+
+    /**
      * A Reels viewer opened from a link skips the reels Instagram kept on the phone, so the linked
      * reel is the first one it shows (#606, {@link app.hushgram.extension.instagram.reels.ReelLinks}).
      * Read as each viewer sets up. Starts on.
      */
     public static final BooleanSetting OPEN_REEL_LINKS_FIRST =
             new BooleanSetting("hushgram_open_reel_links_first", TRUE);
+
+    /**
+     * A reel or post opened from a link someone shared skips Instagram's lookup of who sent it, so no
+     * card with their name and a Follow button shows over it (#935,
+     * {@link app.hushgram.extension.instagram.reels.ReelLinks#hidesLinkSharer()}). Read as each lookup
+     * would be sent. Off to start.
+     */
+    public static final BooleanSetting HIDE_LINK_SHARER =
+            new BooleanSetting("hushgram_hide_link_sharer", FALSE);
 
     /**
      * The Reels viewer stops keeping the screen on while no video plays, so a paused or stuck reel
@@ -4287,12 +5106,31 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_dm_reel_seek_bar", FALSE);
 
     /**
+     * A reel's seek bar gets rounded ends and the same gap on each side, starting where the reel's name
+     * and caption start, and the time label moves to its right end with it (#914,
+     * {@link app.hushgram.extension.instagram.reels.ReelSeekLineUp}). Read as the bar updates, so no
+     * restart. Off to start.
+     */
+    public static final BooleanSetting REEL_SEEK_LINE_UP =
+            new BooleanSetting("hushgram_reel_seek_line_up", FALSE);
+
+    /**
      * A reel that's a photo with a song gets the seek bar and the time label of a video reel (#10),
      * sized from the song's player ({@link app.hushgram.extension.instagram.reels.ReelSeekBar}). On its
      * own switch since it asks nothing of video reels. Decided as each reel shows, so no restart. Off to start.
      */
     public static final BooleanSetting PHOTO_REEL_SEEK_BAR =
             new BooleanSetting("hushgram_photo_reel_seek_bar", FALSE);
+
+    /**
+     * A reel's seek bar at the window's foot is kept out of the navigation bar alone, so it sits right on
+     * the gesture line, rather than out of the taller area the system keeps for its gestures (#903,
+     * {@link app.hushgram.extension.instagram.reels.ReelSeekRoom#strip(int, int, int)}). The lowest pixels
+     * of the bar are then in that area, where a drag can go home. Read each time the bar is measured, so
+     * no restart. Off to start.
+     */
+    public static final BooleanSetting REEL_SEEK_ON_GESTURE_LINE =
+            new BooleanSetting("hushgram_reel_seek_on_gesture_line", FALSE);
 
     /**
      * Instagram's seek bar stays hidden on every ordinary reel until you drag sideways across it (#680): no reel
@@ -4672,6 +5510,13 @@ public class Settings extends BaseSettings {
     public static final BooleanSetting HIDE_SOUND_REELS = new BooleanSetting("hushgram_hide_sound_reels", FALSE);
 
     /**
+     * Under {@link #HIDE_SOUND_REELS}: Home's posts using a hidden sound go too, through the same
+     * per-item filter as the post type switches (#822). Off to start.
+     */
+    public static final BooleanSetting HIDE_SOUND_HOME =
+            new BooleanSetting("hushgram_hide_sound_home", FALSE, parent(HIDE_SOUND_REELS));
+
+    /**
      * A Lens icon in the column beside a reel that sends what the reel shows to Google Lens, so its
      * text can be copied (#303). Starts off, so the column stays Instagram's own.
      */
@@ -4690,6 +5535,22 @@ public class Settings extends BaseSettings {
      * stays Instagram's own.
      */
     public static final BooleanSetting SPEED_IN_REEL_MENU = new BooleanSetting("hushgram_speed_in_reel_menu", FALSE);
+
+    /**
+     * A Show the whole reel row in the menu a reel's three dots open, whose tap fits that one reel
+     * inside the screen until it's swiped away, and Fill the screen there crops it again (#845,
+     * {@link app.hushgram.extension.instagram.reels.ReelWhole}). Starts off, so the menu stays
+     * Instagram's own.
+     */
+    public static final BooleanSetting WHOLE_REEL_IN_REEL_MENU = new BooleanSetting("hushgram_whole_reel_in_reel_menu", FALSE);
+
+    /**
+     * A Show the whole story row in the menu a story's three dots open while Stories fill the screen is
+     * on, whose tap fits that one story inside the screen until the next story, and Fill the screen
+     * there fills it again (#845, {@link app.hushgram.extension.instagram.reels.StoryWhole}). Starts off,
+     * so the menu stays Instagram's own.
+     */
+    public static final BooleanSetting WHOLE_STORY_IN_STORY_MENU = new BooleanSetting("hushgram_whole_story_in_story_menu", FALSE);
 
     /**
      * A Full screen icon in the column beside a reel whose tap turns on Instagram's own Full screen,
@@ -4852,6 +5713,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_resume_long_videos", FALSE);
 
     /**
+     * A feed video of any length you scroll away from picks up where you left it when you scroll
+     * back to it, while Instagram stays open ({@link app.hushgram.extension.instagram.media.ResumePlayback},
+     * #874). Reels in the Reels viewer, live videos and ads start as Instagram starts them. The
+     * places stay in memory and nothing is written. Read at each start. Off to start.
+     */
+    public static final BooleanSetting RESUME_FEED_VIDEOS =
+            new BooleanSetting("hushgram_resume_feed_videos", FALSE);
+
+    /**
      * HDR photos and reels don't brighten the screen: every headroom Instagram asks Android for is
      * none, HDR color mode is the default one, the screen's HDR/SDR ratio reads as none, the screen
      * reads as one without HDR outside the camera's recording helper, and Instagram's extended range
@@ -4860,6 +5730,24 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting TURN_OFF_HDR_BOOSTS =
             new BooleanSetting("hushgram_turn_off_hdr_boosts", FALSE);
+
+    /**
+     * An Ultra HDR photo you post keeps its gain map: Instagram's check for keeping HDR on photos,
+     * which the server answers for each account, answers yes on Android 14 and newer
+     * ({@link app.hushgram.extension.instagram.media.HdrPhotos}, #532). Read as each photo is
+     * opened in the editor and rendered. Off to start: experimental.
+     */
+    public static final BooleanSetting KEEP_HDR_ON_PHOTO_UPLOADS =
+            new BooleanSetting("hushgram_keep_hdr_on_photo_uploads", FALSE);
+
+    /**
+     * An HDR video you post is encoded in HDR: Instagram's encoder search marks a 10-bit HEVC
+     * encoder as keeping HLG on Android 13 and newer even when the encoder doesn't list P010
+     * ({@link app.hushgram.extension.instagram.media.HdrVideos}, #532). Read as each video is
+     * encoded for upload. Off to start: experimental.
+     */
+    public static final BooleanSetting KEEP_HDR_ON_VIDEO_UPLOADS =
+            new BooleanSetting("hushgram_keep_hdr_on_video_uploads", FALSE);
 
     /**
      * Feed videos and reels stop on their last frame instead of playing again
@@ -4880,12 +5768,47 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_keep_playing_in_background", FALSE);
 
     /**
+     * A reel or story playing in a picture in picture window keeps playing when the screen goes off
+     * with the window up, with the same media notification (#497,
+     * {@link app.hushgram.extension.instagram.media.BackgroundPlay#armWindow}). Works without
+     * {@link #KEEP_PLAYING_IN_BACKGROUND}. Read as the screen goes off. Off to start.
+     */
+    public static final BooleanSetting KEEP_WINDOW_PLAYING_SCREEN_OFF =
+            new BooleanSetting("hushgram_keep_window_playing_screen_off", FALSE);
+
+    /**
      * Turns on Instagram's own picture in picture window for reels, which a server flag keeps off
      * (#572, {@link app.hushgram.extension.instagram.media.ReelsPip}). Read as the Reels viewer opens
      * and as you leave it. Off to start.
      */
     public static final BooleanSetting REELS_PICTURE_IN_PICTURE =
             new BooleanSetting("hushgram_reels_picture_in_picture", FALSE);
+
+    /**
+     * Adds Pause and Play to Instagram's picture in picture window for reels (#873,
+     * {@link app.hushgram.extension.instagram.media.ReelsPipButtons}). Read each time Instagram sets
+     * the window up. Off to start.
+     */
+    public static final BooleanSetting REELS_PIP_PLAY_BUTTON =
+            new BooleanSetting("hushgram_reels_pip_play_button", FALSE);
+
+    /**
+     * Gives Instagram's picture in picture window for reels Instagram's own Previous and Next buttons,
+     * which go a reel back or on to the next one (#873,
+     * {@link app.hushgram.extension.instagram.media.ReelsPipButtons}). Read each time Instagram opens
+     * the window. Off to start.
+     */
+    public static final BooleanSetting REELS_PIP_SKIP_BUTTONS =
+            new BooleanSetting("hushgram_reels_pip_skip_buttons", FALSE);
+
+    /**
+     * Lets photo and carousel reels into Instagram's picture in picture window for reels, which
+     * otherwise takes video reels only (#873,
+     * {@link app.hushgram.extension.instagram.media.ReelsPipStills}). Read each time Instagram asks
+     * whether a reel can go in the window. Off to start.
+     */
+    public static final BooleanSetting REELS_PIP_STILLS =
+            new BooleanSetting("hushgram_reels_pip_stills", FALSE);
 
     /**
      * Leaving Instagram while a story plays shrinks it into a picture in picture window that keeps
@@ -5013,6 +5936,15 @@ public class Settings extends BaseSettings {
             new BooleanSetting("hushgram_save_name_by_post", FALSE);
 
     /**
+     * Every save, photo or video, is dated by when its post went up rather than when it was saved
+     * (#792): the date taken Android's gallery reads out of the file (a JPEG's EXIF dates, an MP4's
+     * movie and track times, an MKV's DateUTC) and the file's modified time. Only when the save
+     * knows the post time. Starts off, so saves keep the time they were saved.
+     */
+    public static final BooleanSetting SAVE_POST_DATE =
+            new BooleanSetting("hushgram_save_post_date", FALSE);
+
+    /**
      * A saved photo carries where it came from in its EXIF: the account that posted it, when the
      * post went up and a link to the post. Written only into a JPEG, after the file is saved, and
      * only what the save knows, so a profile picture carries just the account. The picture's pixels
@@ -5135,13 +6067,22 @@ public class Settings extends BaseSettings {
 
     /**
      * A list, kept only on this phone, of the posts, reels, stories and profiles that came up on
-     * screen, newest first, about 500 rows (#228). It reads what Instagram already loaded, sends
-     * nothing and reads nothing about other accounts. Turning it off stops recording at once, and
-     * Clear history wipes the list. The list stays out of settings backups and the diagnostic
-     * report. Starts off.
+     * screen, newest first, the newest 500 rows or the days {@link #VIEWING_HISTORY_DAYS} picks (#228).
+     * It reads what Instagram already loaded, sends nothing and reads nothing about other accounts.
+     * Turning it off stops recording at once, and Clear history wipes the list. The list stays out
+     * of settings backups and the diagnostic report. Starts off.
      */
     public static final BooleanSetting VIEWING_HISTORY =
             new BooleanSetting("hushgram_viewing_history", FALSE);
+
+    /**
+     * Under {@link #VIEWING_HISTORY}: how many days a row stays in the viewing history (#228). 0, the
+     * start, keeps the newest 500 whatever their age, as the history always did. A number of days drops
+     * each row once it's that old instead and keeps at most 2000, so the list and its pictures stay small.
+     */
+    public static final IntegerSetting VIEWING_HISTORY_DAYS =
+            new IntegerSetting("hushgram_viewing_history_days", 0, false, parent(VIEWING_HISTORY))
+                    .withRange(0, 365);
 
     /**
      * Whether the viewing history page shows its rows as a grid of big pictures, from the button
@@ -5185,6 +6126,14 @@ public class Settings extends BaseSettings {
      */
     public static final BooleanSetting STORY_VIEWERS =
             new BooleanSetting("hushgram_story_viewers", FALSE);
+
+    /**
+     * Under {@link #STORY_VIEWERS}: the list of who viewed one of your stories gets a Search viewers
+     * bar at its top (#833), as Instagram's own list had before its search asked for a subscription.
+     * It searches the viewers kept on this phone. Off to start.
+     */
+    public static final BooleanSetting STORY_VIEWERS_SEARCH =
+            new BooleanSetting("hushgram_story_viewers_search", FALSE, parent(STORY_VIEWERS));
 
     /**
      * The name a saved video gets: {date}, {video_id}, {owner} and {posted} fill in per save, the

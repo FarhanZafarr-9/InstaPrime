@@ -16,6 +16,7 @@ import app.morphe.patches.instagram.misc.extension.jumpTargets
 import app.morphe.patches.instagram.misc.extension.loadsString
 import app.morphe.patches.instagram.misc.extension.patchLog
 import app.morphe.util.addInstructionsAtControlFlowLabel
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -63,15 +64,19 @@ internal const val EXPLORE_ACTION_BAR = "Lcom/instagram/discovery/actionbar/Expl
 
 /**
  * The stub the Search tab's top bar turns into its Saved bookmark (`explore_action_bar_secondary_button_stub`),
- * the same id in all four 456 builds.
+ * the same id in both 457 builds (0x7f0b1680 in 456).
  */
-internal const val EXPLORE_SAVED_STUB = 0x7f0b1680
+internal const val EXPLORE_SAVED_STUB = 0x7f0b166a
 
 /** The tab the newer Saved screen opens on. Only that screen and the menu's maker of it load the key. */
 internal const val INITIAL_TAB = "SaveFragment.ARGUMENT_SAVED_HOME_INITIAL_TAB"
 
-/** The screen Instagram's own Saved link opens. The manifest names it, so it keeps its name. */
-internal const val SAVED_LINK_SCREEN = "Lcom/instagram/urlhandlers/saved/SavedUrlHandlerActivity;"
+/**
+ * The screen Instagram's own Saved link opens. The manifest names it, so it keeps its name within a
+ * version, but 457 moved it into `com.instagram.save.urlhandlers.saved` (`com.instagram.urlhandlers.saved`
+ * through 456.1). The extension starts it by name and knows both.
+ */
+internal const val SAVED_LINK_SCREEN = "Lcom/instagram/save/urlhandlers/saved/SavedUrlHandlerActivity;"
 
 private const val USER_SESSION = "Lcom/instagram/common/session/UserSession;"
 private const val FRAGMENT = "Landroidx/fragment/app/Fragment;"
@@ -83,7 +88,7 @@ private const val CLICK_LISTENER = "Landroid/view/View\$OnClickListener;"
 
 private fun refuse(why: String): Nothing = throw PatchException("$SAVED_PATCH: $why")
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 private fun Method.isStatic() = AccessFlags.STATIC.isSet(accessFlags)
 private fun Method.parameters() = parameterTypes.map(CharSequence::toString)
 private fun MethodReference.descriptor() = "$definingClass->$name(${parameterTypes.joinToString("")})$returnType"
@@ -320,8 +325,9 @@ internal fun hookExploreSaved(found: ExploreSaved) {
 
 /**
  * The menu's maker is the one static `(UserSession, X)Fragment` loading [INITIAL_TAB]. The screen it
- * makes with new-instance is the tabbed one. The static `(X, String, Z, Z, Z)` it calls otherwise
- * makes the grid.
+ * makes with new-instance, or through its own class's one-parameter static factory (457's armeabi-v7a
+ * moves the construction into 0L1R.A00), is the tabbed one. The static `(X, String, Z, Z, Z)` it calls
+ * otherwise makes the grid.
  */
 internal fun BytecodePatchContext.findSavedScreens(): SavedScreens {
     val makers = classesLoadingString(INITIAL_TAB).flatMap { owner ->
@@ -332,8 +338,11 @@ internal fun BytecodePatchContext.findSavedScreens(): SavedScreens {
     }
     val maker = makers.singleOrNull() ?: refuse("expected one maker of the tabbed Saved screen, found ${makers.size}")
     val code = maker.code()
-    val made = code.filter { it.opcode == Opcode.NEW_INSTANCE }
-        .mapNotNull { ((it as ReferenceInstruction).reference as? TypeReference)?.type }.distinct()
+    val built = code.filter { it.opcode == Opcode.NEW_INSTANCE }
+        .mapNotNull { ((it as ReferenceInstruction).reference as? TypeReference)?.type }
+    val factories = code.filter { it.isStaticCall() }.mapNotNull { it.called() }
+        .filter { it.parameterTypes.size == 1 && it.returnType == it.definingClass }.map { it.returnType }
+    val made = (built + factories).distinct()
     val tabbed = made.singleOrNull() ?: refuse("expected ${maker.descriptor()} to make one screen, found ${made.size}")
     val grids = code.filter { it.isStaticCall() }.mapNotNull { it.called() }.filter { call ->
         val parameters = call.parameterTypes.map(CharSequence::toString)
@@ -457,14 +466,21 @@ internal fun BytecodePatchContext.findNewCollectionButton(screen: String): NewCo
 /**
  * The tabbed screen's top bar shows its back arrow when its fragment stack holds anything: it reads
  * the parent fragment manager's count, turns that into a yes or no with a static `(I)Z`, and hands
- * the answer to the bar's `(Z)V`. The hook goes right in front of that call.
+ * the answer to the bar's `(Z)V`. The hook goes right in front of that call. 456.1's armeabi-v7a
+ * build reads the count in a static `(Fragment)I` of its own, which counts as the read.
  */
 internal fun BytecodePatchContext.findBackArrow(screen: String): BackArrow {
     val bar = topBar(screen)
     val where = "$screen->${bar.name}"
     val code = bar.code()
+    fun readsParentStack(call: MethodReference) = classDefByOrNull(call.definingClass)?.methods?.singleOrNull {
+        it.name == call.name && it.parameters() == listOf(FRAGMENT) && it.returnType == "I"
+    }?.code()?.any { it.called()?.let { inner -> inner.definingClass == FRAGMENT && inner.name == "getParentFragmentManager" } == true } == true
     val stack = code.indexOfFirst { instruction ->
-        instruction.called()?.let { it.definingClass == FRAGMENT && it.name == "getParentFragmentManager" } == true
+        val call = instruction.called() ?: return@indexOfFirst false
+        call.definingClass == FRAGMENT && call.name == "getParentFragmentManager" ||
+            instruction.isStaticCall() && call.returnType == "I" && call.parameterTypes.map(CharSequence::toString) == listOf(FRAGMENT) &&
+            readsParentStack(call)
     }
     if (stack < 0) refuse("$where never reads its fragment stack")
     val sets = (stack + 1..minOf(code.size - 1, stack + STACK_TO_ARROW)).filter { code.setsArrowAt(it, bar.parameters()[0]) }

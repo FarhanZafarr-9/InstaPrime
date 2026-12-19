@@ -225,7 +225,8 @@ public final class SettingsDialog extends DialogFragment {
         });
         TextView title = new TextView(getContext());
         heading = title;
-        title.setText("InstaPrime");
+        // InstaPrime, or the name typed for the page's header (#872).
+        title.setText(SettingsHeader.name());
         setHeadingIcon(title, null);
         title.setTextColor(palette.title);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -424,7 +425,7 @@ public final class SettingsDialog extends DialogFragment {
     void showTitle(@androidx.annotation.Nullable CharSequence title, @androidx.annotation.Nullable String icon) {
         TextView bar = heading;
         if (bar == null) return;
-        CharSequence text = title == null ? "InstaPrime" : title;
+        CharSequence text = title == null ? SettingsHeader.name() : title;
         if (!TextUtils.equals(text, bar.getText())) {
             bar.setText(text);
             SettingsPageStyle.transition(bar, false);

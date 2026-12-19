@@ -4,6 +4,11 @@
  */
 package app.hushgram.extension.instagram.direct;
 
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.BLEND;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CHAT;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CHATS_BLEND;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CLIPS_TAB;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.NO_CHAT;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -21,6 +26,9 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
@@ -52,6 +60,7 @@ public class ChatReelRepliesTest {
         HookStatus.clear();
         ChatReels.forgetReplies();
         ChatReels.tapped();
+        ViewerConfigs.install();
     }
 
     @After
@@ -62,6 +71,7 @@ public class ChatReelRepliesTest {
         ChatReels.chain(0);
         HookStatus.clear();
         ChatReels.forgetReplies();
+        ViewerConfigs.reset();
     }
 
     /**
@@ -153,6 +163,32 @@ public class ChatReelRepliesTest {
         assertSame("no message, nothing remembered", second, ChatReels.reply("m2", "a1"));
     }
 
+    /**
+     * A reel paged in past the chat's loaded messages has no message remembered, and Instagram's own
+     * lookup misses it too, so its quick reactions did nothing (#804). The info built from the message
+     * the reel came with answers it, unless it names no message or the one Instagram already quotes.
+     */
+    @Test
+    public void aReelPastTheLoadedMessagesAnswersTheMessageItCameWith() {
+        Map<Object, String> named = new HashMap<>();
+        named.put(first, "a1");
+        named.put(second, "b2");
+        named.put(again, "");
+        assertSame("Instagram had nothing", second, ChatReels.carried(null, second, named::get));
+        assertSame("Instagram quoted another message", second, ChatReels.carried("a1", second, named::get));
+        assertNull("Instagram already quotes it", ChatReels.carried("b2", second, named::get));
+        assertNull("the reel came with no message", ChatReels.carried(null, null, named::get));
+        assertNull("an empty message", ChatReels.carried(null, again, named::get));
+        assertNull("no message read", ChatReels.carried(null, new Object(), named::get));
+
+        ChatReels.rememberReply(here, "m2", "b2", second);
+        assertTrue("Instagram quotes one of the reel's remembered messages", ChatReels.remembers("m2", "b2"));
+        assertFalse("another message", ChatReels.remembers("m2", "a1"));
+        assertFalse("another reel", ChatReels.remembers("m3", "b2"));
+        assertFalse("no reel", ChatReels.remembers(null, "b2"));
+        assertFalse("Instagram quoted nothing", ChatReels.remembers("m2", null));
+    }
+
     /** Only so many chats, reels of one chat and messages of one reel are kept. */
     @Test
     public void onlySoManyAreKept() {
@@ -183,29 +219,44 @@ public class ChatReelRepliesTest {
     public void everythingElseKeepsInstagramsInfo() {
         Object instagram = new Object();
         ChatReels.rememberReply(here, "m2", "b2", second);
-        assertSame("the stub's empty adapter", instagram, ChatReels.replyTo(instagram, Source.DIRECT, new Object(), 0));
-        assertSame("no adapter", instagram, ChatReels.replyTo(instagram, Source.DIRECT, null, 0));
-        assertSame("no page", instagram, ChatReels.replyTo(instagram, Source.DIRECT, new Object(), -1));
-        assertSame("the Reels tab", instagram, ChatReels.replyTo(instagram, Source.CLIPS_TAB, new Object(), 0));
-        assertSame("the stub's reel has no media", instagram, ChatReels.replyInfo(instagram, Source.DIRECT, new Object()));
-        assertSame("no reel", instagram, ChatReels.replyInfo(instagram, Source.DIRECT, null));
-        assertSame("the Reels tab", instagram, ChatReels.replyInfo(instagram, Source.CLIPS_TAB, new Object()));
-        assertNull("nothing from Instagram", ChatReels.replyInfo(null, Source.CLIPS_TAB, new Object()));
+        assertSame("the stub's empty adapter", instagram, ChatReels.replyTo(instagram, CHAT, new Object(), 0));
+        assertSame("no adapter", instagram, ChatReels.replyTo(instagram, CHAT, null, 0));
+        assertSame("no page", instagram, ChatReels.replyTo(instagram, CHAT, new Object(), -1));
+        assertSame("the Reels tab", instagram, ChatReels.replyTo(instagram, CLIPS_TAB, new Object(), 0));
+        assertSame("the stub's reel has no media", instagram, ChatReels.replyInfo(instagram, CHAT, new Object()));
+        assertSame("no reel", instagram, ChatReels.replyInfo(instagram, CHAT, null));
+        assertSame("the Reels tab", instagram, ChatReels.replyInfo(instagram, CLIPS_TAB, new Object()));
+        assertNull("nothing from Instagram", ChatReels.replyInfo(null, CLIPS_TAB, new Object()));
 
         Settings.SWIPE_CHAT_REELS.save(false);
-        assertSame("off", instagram, ChatReels.replyInfo(instagram, Source.DIRECT, new Object()));
+        assertSame("off", instagram, ChatReels.replyInfo(instagram, CHAT, new Object()));
         Settings.SWIPE_CHAT_REELS.save(true);
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertSame("paused", instagram, ChatReels.replyTo(instagram, Source.DIRECT, new Object(), 0));
+        assertSame("paused", instagram, ChatReels.replyTo(instagram, CHAT, new Object(), 0));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        SettingsContextRule.withoutContext(() -> assertSame("no context", instagram, ChatReels.replyInfo(instagram, Source.DIRECT, new Object())));
+        SettingsContextRule.withoutContext(() -> assertSame("no context", instagram, ChatReels.replyInfo(instagram, CHAT, new Object())));
 
         ChatReels.collected(new Object(), new Object(), new Object());
         ChatReels.collected(null, null, null);
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
     }
 
-    private enum Source { DIRECT, CLIPS_TAB }
+    /**
+     * Once Instagram has loaded a chat's Blend, a reel tapped in that chat opens as the Blend's, still
+     * holding the chat, and its reply bar gets the swiped reels' own messages too (#804). A Blend opened
+     * outside a chat holds none and keeps Instagram's, as does a chat's viewer holding none.
+     */
+    @Test
+    public void aChatsViewerOpenedAsItsBlendGetsTheReelsOwnMessages() {
+        assertTrue("a chat's viewer", ChatReels.replies(CHAT));
+        assertTrue("the chat's Blend's viewer", ChatReels.replies(CHATS_BLEND));
+        assertFalse("a Blend opened outside a chat", ChatReels.replies(BLEND));
+        assertFalse("a chat's source holding no chat", ChatReels.replies(NO_CHAT));
+        assertFalse("the Reels tab", ChatReels.replies(CLIPS_TAB));
+        assertFalse("no config", ChatReels.replies(null));
+        Settings.SWIPE_CHAT_REELS.save(false);
+        assertFalse("the chat's Blend's viewer, unchained", ChatReels.replies(CHATS_BLEND));
+    }
 }

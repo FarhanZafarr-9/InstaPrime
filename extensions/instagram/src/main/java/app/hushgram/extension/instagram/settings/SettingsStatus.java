@@ -57,6 +57,10 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean gmsCoreSupport() {
+        return false;
+    }
+
     public static boolean removeAdId() {
         return false;
     }
@@ -228,6 +232,10 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean inboxTabs() {
+        return false;
+    }
+
     public static boolean inboxSearch() {
         return false;
     }
@@ -331,6 +339,14 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean hdrPhotos() {
+        return false;
+    }
+
+    public static boolean hdrVideos() {
+        return false;
+    }
+
     /** Rewritten by the Stop videos looping patch. */
     public static boolean stopLooping() {
         return false;
@@ -368,6 +384,10 @@ public final class SettingsStatus {
     }
 
     public static boolean profileFollowCounts() {
+        return false;
+    }
+
+    public static boolean activitySelectAll() {
         return false;
     }
 
@@ -459,6 +479,14 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean seenReels() {
+        return false;
+    }
+
+    public static boolean savedStoryRings() {
+        return false;
+    }
+
     public static boolean commentCopy() {
         return false;
     }
@@ -511,6 +539,21 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Rewritten by Hide comments when the AI label on a comment's name line was found too. */
+    public static boolean commentAiLabel() {
+        return false;
+    }
+
+    /** Rewritten by Hide comments when the (i) on the row above a comment sheet's comments was found too. */
+    public static boolean commentAboutButton() {
+        return false;
+    }
+
+    /** Rewritten by Hide comments when the comment list's adds of its comments from Facebook row were found too. */
+    public static boolean commentFacebookRow() {
+        return false;
+    }
+
     public static boolean commentEmojiRow() {
         return false;
     }
@@ -525,6 +568,26 @@ public final class SettingsStatus {
     }
 
     public static boolean commentKeyboard() {
+        return false;
+    }
+
+    public static boolean commentPhotoBack() {
+        return false;
+    }
+
+    public static boolean commentTapReply() {
+        return false;
+    }
+
+    public static boolean commentGifFullScreen() {
+        return false;
+    }
+
+    public static boolean commentPhotoZoom() {
+        return false;
+    }
+
+    public static boolean autoTranslateComments() {
         return false;
     }
 
@@ -552,6 +615,11 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Rewritten by Three-dot menu items when both menus' Interested decisions were found too. */
+    public static boolean interestedEverywhere() {
+        return false;
+    }
+
     public static boolean watchAgain() {
         return false;
     }
@@ -565,6 +633,11 @@ public final class SettingsStatus {
         return false;
     }
 
+    /** Rewritten by Hide captions when the comments sheet's caption argument was found too (#893). */
+    public static boolean reelCaptionInComments() {
+        return false;
+    }
+
     public static boolean expandCaptions() {
         return false;
     }
@@ -574,6 +647,10 @@ public final class SettingsStatus {
     }
 
     public static boolean feedAutoScroll() {
+        return false;
+    }
+
+    public static boolean blockedPosts() {
         return false;
     }
 
@@ -848,6 +925,10 @@ public final class SettingsStatus {
         return false;
     }
 
+    public static boolean ghostActions() {
+        return false;
+    }
+
     public static boolean askBeforeRefresh() {
         return false;
     }
@@ -958,6 +1039,11 @@ public final class SettingsStatus {
 
     /** Rewritten by the Chat history tools patch. */
     public static boolean chatHistory() {
+        return false;
+    }
+
+    /** Rewritten by the Copy links from chat buttons patch. */
+    public static boolean chatButtonLinks() {
         return false;
     }
 

@@ -9,9 +9,13 @@ import android.view.View;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
+import app.hushgram.extension.instagram.direct.ViewerChat;
 import app.hushgram.extension.instagram.settings.FamilyNames;
+import app.hushgram.extension.instagram.settings.PatchFamily;
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.shared.Logger;
 import app.hushgram.extension.shared.Utils;
@@ -53,8 +57,9 @@ import app.hushgram.extension.shared.settings.BooleanSetting;
  *       component, the bar Instagram 450 draws under reels in the Reels tab.
  *   <li>{@link #hideDirectReplyBar} right where the controller of the reply bar under a reel opened
  *       with something to reply to reads its own hidden flag, in its show and once it inflates the
- *       bar, with where the viewer was opened from. A flag Instagram already set stays set. A clear
- *       one becomes this answer, which is yes for a chat, {@link #CHATS}, and Instagram's own code
+ *       bar, with where the viewer was opened from and the controller. A flag Instagram already set stays
+ *       set. A clear one becomes this answer, which is yes for a chat, {@link #CHATS}, or a chat's
+ *       viewer opened as its Blend's (#804), and Instagram's own code
  *       then sets the bar gone the way it does for a bar it hides itself. Nothing writes the flag,
  *       so off, paused or any other source is Instagram's own bar (#177).
  *   <li>{@link #hideSaveButton} and {@link #hideSaveCount} first thing in the two methods of the
@@ -66,10 +71,16 @@ import app.hushgram.extension.shared.settings.BooleanSetting;
  *       {@link #hideCommentCount} the same way, first thing in the column's builders of the Like
  *       button, the like count, the Comment button and the comment count (#668). The column adds
  *       only what each hands it, so an empty answer leaves no gap.
+ *   <li>{@link #hideMoreButton} the same way, first thing in the column's two builders of the More
+ *       (three dots) button, the reel's own and a paged card's (#647).
  *   <li>{@link #hidePauseIcon} and {@link #hidePauseSoundButton} first thing in the pause-and-mute
  *       component's builders of the big pause icon and the sound button a paused reel shows (#686).
  *       Its render adds only what each hands it, so the paused reel shows just its frame, and a tap
  *       still plays it again.
+ *   <li>{@link #leaveOutAuthorPhoto} right after the author-info component adds the author's
+ *       profile photo to its row, which it takes out again (#927). The row lays out what's left, so
+ *       the name and the lines under it start where the photo was, and a tap on the name still
+ *       opens the profile.
  * </ul>
  *
  * <p>Every hook fails open: until the settings are ready, while HushGram is paused, with a switch
@@ -123,13 +134,18 @@ public final class ReelDeclutter {
     static final String COUNT_COMMENT_COUNT_HIDDEN = "reel comment counts hidden";
     static final String COUNT_REPOST_COUNT_HIDDEN = "reel repost counts hidden";
     static final String COUNT_SHARE_COUNT_HIDDEN = "reel share counts hidden";
+    static final String COUNT_MORE_HIDDEN = "reel More buttons hidden";
     static final String COUNT_PAUSE_ICON_HIDDEN = "paused reel icons hidden";
     static final String COUNT_PAUSE_SOUND_HIDDEN = "paused reel sound buttons hidden";
+    static final String COUNT_AUTHOR_PHOTO_HIDDEN = "reel author photos hidden";
     static final String COUNT_REPLY_BAR_HIDDEN = "chat reel reply bars kept hidden";
     static final String COUNT_COMMENT_BAR_SPACE_KEPT = "hidden comment bars that kept their space";
 
     /** The line types the debug log has named, each once a run. */
     private static final Set<String> LOGGED = Collections.synchronizedSet(new HashSet<>());
+
+    /** How the reply bar's controller hands over its viewer's config: the patch's bridge, or a test's. */
+    private static volatile Function<Object, Object> replyBarConfigs = ReelDeclutter::replyBarConfig;
 
     private ReelDeclutter() {
     }
@@ -168,6 +184,13 @@ public final class ReelDeclutter {
     public static boolean hideSaveButton() {
         boolean hide = hide(Settings.HIDE_REEL_SAVE_BUTTON, "Save button");
         if (hide) HookStatus.counted(FamilyNames.REEL_DECLUTTER, COUNT_SAVE_HIDDEN);
+        return hide;
+    }
+
+    /** True leaves the More (three dots) button out of a reel's button column (#647). Never throws. */
+    public static boolean hideMoreButton() {
+        boolean hide = hide(Settings.HIDE_REEL_MORE_BUTTON, "More button");
+        if (hide) HookStatus.counted(FamilyNames.REEL_DECLUTTER, COUNT_MORE_HIDDEN);
         return hide;
     }
 
@@ -238,6 +261,40 @@ public final class ReelDeclutter {
     }
 
     /**
+     * Right after the author-info component adds the author's profile photo {@code photo} to the
+     * list of its row's parts {@code row}: with the switch on, takes that photo back out, so the row
+     * starts with the name (#927). Leaves the list as it was otherwise. Never throws.
+     */
+    public static void leaveOutAuthorPhoto(Object row, Object photo) {
+        if (photo == null || !(row instanceof List) || !hide(Settings.HIDE_REEL_AUTHOR_PHOTO, "author photo")) return;
+        try {
+            List<?> parts = (List<?>) row;
+            for (int at = parts.size() - 1; at >= 0; at--) {
+                if (parts.get(at) != photo) continue;
+                parts.remove(at);
+                HookStatus.counted(FamilyNames.REEL_DECLUTTER, COUNT_AUTHOR_PHOTO_HIDDEN);
+                return;
+            }
+        } catch (Throwable failure) {
+            HookStatus.threw(FamilyNames.REEL_DECLUTTER, "author photo", failure);
+        }
+    }
+
+    /**
+     * Whether the author's photo is left off reels: the switch is on and this build has the hook,
+     * which a pause answers no. {@link ReelPostTime} puts the time and how long ago on one line then,
+     * in the room the photo leaves.
+     */
+    static boolean authorPhotoHidden() {
+        if (!Utils.settingsReady() || !Settings.HIDE_REEL_AUTHOR_PHOTO.get()) return false;
+        Boolean forced = inBuildForTests;
+        return forced != null ? forced : PatchFamily.REEL_DECLUTTER.inBuild();
+    }
+
+    /** Whether a test says this build has Clean up Reels, in place of asking {@link PatchFamily}; null asks. */
+    static volatile Boolean inBuildForTests;
+
+    /**
      * True takes the comment bar off a reel opened from a profile's reposts, yours or someone
      * else's: [source] is the viewer's ClipsViewerSource, and only {@link #REPOSTS} answer yes.
      * Never throws.
@@ -288,19 +345,37 @@ public final class ReelDeclutter {
 
     /**
      * True keeps the reply bar under a reel opened from a chat hidden: [source] is the viewer's
-     * ClipsViewerSource, and only {@link #CHATS} answer yes. Asked each time the controller would
+     * ClipsViewerSource, and {@link #CHATS} answer yes, and so does the viewer's ClipsViewerConfig,
+     * read off [controller], the bar's controller ({@link #replyBarConfig(Object)}), when it holds the
+     * chat it was opened from as the chat's or its Blend's: a reel tapped in a chat that has a Blend
+     * opens as the Blend's once Instagram has loaded it (#804). Asked each time the controller would
      * show the bar, so the count is of answers, not of reels. Never throws.
      */
-    public static boolean hideDirectReplyBar(Object source) {
+    public static boolean hideDirectReplyBar(Object source, Object controller) {
         if (!hide(Settings.HIDE_REEL_REPLY_BAR, "reply bar")) return false;
         try {
-            boolean chat = source instanceof Enum && CHATS.contains(((Enum<?>) source).name());
+            boolean chat = (source instanceof Enum && CHATS.contains(((Enum<?>) source).name()))
+                    || (controller != null && ViewerChat.holdsChat(replyBarConfigs.apply(controller), FamilyNames.REEL_DECLUTTER));
             if (chat) HookStatus.counted(FamilyNames.REEL_DECLUTTER, COUNT_REPLY_BAR_HIDDEN);
             return chat;
         } catch (Throwable failure) {
             HookStatus.threw(FamilyNames.REEL_DECLUTTER, "reply bar source", failure);
             return false;
         }
+    }
+
+    /**
+     * Stub: the patch writes this, answering the ClipsViewerConfig the reply bar's [controller] keeps
+     * one object away, or null when that object isn't there. A build the patch can't read keeps the
+     * stub, and the bar goes by its source alone.
+     */
+    public static Object replyBarConfig(Object controller) {
+        return null;
+    }
+
+    /** Reads the reply bar controller's viewer config with [configs] in place of the patch's bridge, for tests; null puts it back. */
+    static void readReplyBarConfigsWith(Function<Object, Object> configs) {
+        replyBarConfigs = configs == null ? ReelDeclutter::replyBarConfig : configs;
     }
 
     /**

@@ -11,18 +11,24 @@ import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patches.instagram.direct.reels.ViewerConfigPath
+import app.morphe.patches.instagram.direct.reels.viewerChatPatch
+import app.morphe.patches.instagram.direct.reels.viewerConfigPath
 import app.morphe.patches.instagram.misc.extension.PURGE_MARKER
 import app.morphe.patches.instagram.misc.extension.enableStatus
 import app.morphe.patches.instagram.misc.extension.freeLocalsAt
 import app.morphe.patches.instagram.misc.extension.instagramExtensionPatch
 import app.morphe.patches.instagram.misc.extension.jumpTargets
+import app.morphe.patches.instagram.misc.extension.loadsString
 import app.morphe.patches.instagram.misc.extension.localRegisterCount
 import app.morphe.patches.instagram.misc.extension.markers
+import app.morphe.patches.instagram.misc.extension.patchLog
 import app.morphe.patches.instagram.misc.extension.requireLocals
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.extension.requireThisIntact
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.instagram.reels.live.findReelsItemInserts
+import app.morphe.patches.instagram.reels.partnership.fillStub
 import app.morphe.patches.instagram.reels.partnership.findReelsPage
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.ControlFlow
@@ -46,13 +52,15 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 private const val PATCH = "Clean up Reels"
 
 /**
- * Takes fourteen things off the Reels viewer, each behind its own switch: the Follow button beside a
+ * Takes fifteen things off the Reels viewer, each behind its own switch: the Follow button beside a
  * reel's author, the pills that prompt you to make something or promote something, and friends'
  * activity with the comment preview, and the Add comment bar under a reel opened from a profile's
  * reposts, and the same bar under every reel, the Reels tab's included, the reply bar under a reel
  * opened from a chat, the Like, Comment and Save buttons in a reel's button column (each with its
- * count, #668), the big pause icon and sound button of a paused reel (#686), the Reels tab's top bar, the
+ * count, #668), the More button at the bottom of that column (#647), the big pause icon and sound button of a paused reel (#686), the Reels tab's top bar, the
  * Create (+) and Your algorithm buttons in the top bar of reels, and the Friends tab beside Reels.
+ * The author's photo beside their name has one too: it's taken out of the author's row, so the name
+ * moves into its place (#927). See AuthorPhoto.kt.
  * Each number in the button column also has a switch of its own that leaves the button, the repost
  * and share counts included (#719).
  * The patch is in the default selection and every switch starts off. Friends' activity covers the
@@ -82,9 +90,15 @@ private const val PATCH = "Clean up Reels"
  * Pinch for clear mode answers the server flag behind Instagram's own pinch for clear mode, and
  * hands that pinch's write of the reel's state, which shows nothing, to the handler Keep clear mode
  * on found, so two fingers on a reel turn clear mode on and off. Hide the exit button in clear mode
- * draws the round button in its corner as nothing that takes no tap (#744). See PinchClearMode.kt. A
+ * draws the round button in its corner as nothing that takes no tap (#744). See PinchClearMode.kt.
+ * The reel's touch also hands a second finger to the extension, which keeps the list out of the
+ * gesture so fingers spreading apart reach the pinch too. See PinchTouch.kt. A
  * build where either doesn't fit, or where Keep clear mode on doesn't, gets the patch without it,
  * with a warning.
+ *
+ * Show view counts on reels adds a reel's play count under its comment count, built by a copy of the
+ * comment count's builder that asks the extension for the count (#936). See ReelViewCount.kt. A
+ * build where it doesn't fit gets the patch without it, with a warning.
  *
  * Every part is required: a build where one can't be found once, in the shape its kind has, stops
  * the patch with what's wrong, rather than shipping a switch that quietly does nothing.
@@ -93,39 +107,51 @@ private const val PATCH = "Clean up Reels"
 val cleanUpReelsPatch = bytecodePatch(
     name = "Clean up Reels",
     description = "Hides extra buttons and prompts on reels, such as Follow, Edits, templates, Meta AI, Ray-Ban " +
-        "Meta glasses, friends' activity, the Add a comment bar, the reply bar on reels from chats, the Like, Comment and Save buttons, the " +
-        "count under any of the buttons beside a reel, the pause icon on a paused reel, the Create and Your algorithm buttons, the Friends tab and the Reels tab's top bar. Each one has its own switch, and Burn-in guard can dim a reel's buttons, and a story's, while you aren't " +
+        "Meta glasses, friends' activity, the Add a comment bar, the reply bar on reels from chats, the Like, Comment, Save and More buttons, the " +
+        "count under any of the buttons beside a reel, the pause icon on a paused reel, the author's photo, the Create and Your algorithm buttons, the Friends tab and the Reels tab's top bar. Each one has its own switch, and Burn-in guard can dim a reel's buttons, and a story's, while you aren't " +
         "touching the screen. Keep clear mode on carries Instagram's clear mode to the next reels, and can start every reel in it. " +
         "Pinch for clear mode turns clear mode on and off with two fingers, and can hide the button that leaves it. " +
+        "Reel buttons in a row moves the buttons beside a reel into a row next to the author's name. " +
+        "Show view counts on reels adds how many times a reel was played under its comment count. " +
         "Starts off. Turn it on in HushGram settings > Reels.",
 ) {
     category("Reels")
     dependsOn(settingsPatch)
     compatibleWith(*AppCompatibilities.instagram())
     dependsOn(instagramExtensionPatch)
+    dependsOn(viewerChatPatch)
 
     execute {
         requireStatusMethod("reelDeclutter")
         val clearMode = findClearModeWhereItFits()
         val clearModeStubs = clearModeStubs()
         val pinchClearMode = findPinchClearModeWhereItFits(clearMode)
+        val pinchTouch = if (pinchClearMode != null) findPinchTouch() else null
         val friendsTab = findFriendsTab()
         val friendsRow = findFriendsRow()
         val friendPicks = findFriendPicks()
         val reelsPage = findReelsPage(PATCH)
         val reelsInserts = findReelsItemInserts(PATCH, FRIEND_LANE_PICKS)
+        val friendPages = findReelsViewerPagesOrWarn(reelsInserts)
         val cameraButton = findCameraButton()
-        hideReelParts()
+        val authorPhoto = findAuthorPhoto()
+        val parts = findReelParts()
+        val viewCount = findReelViewCountWhereItFits(parts.ufiParts.getValue(COMMENT_COUNT))
+        hideReelParts(parts)
+        leaveOutAuthorPhoto(authorPhoto)
         hideCameraButton(cameraButton)
         markFriendsTab(friendsTab)
         keepFriendsRow(friendsRow)
-        pickFriends(reelsPage, friendPicks, reelsInserts)
+        pickFriends(reelsPage, friendPicks, reelsInserts, friendPages)
         if (clearMode != null) {
             applyClearMode(clearMode)
             clearModeStubs.fill(clearMode)
         }
         // After Keep clear mode on's hooks, which go into the exit button's render first.
         pinchClearMode?.let { pinchClearMode(it) }
+        pinchTouch?.let { pinchTouch(it) }
+        // Last, so the comment count's adds are found again as everything above left the column's render.
+        viewCount?.let { showReelViewCount(it) }
         enableStatus("reelDeclutter")
     }
 }
@@ -176,7 +202,12 @@ internal fun BytecodePatchContext.findReelParts(): ReelPartSites {
     // The repost count and the share count, which have a switch of their own and no button's (#719).
     val repostCount = repostCountBuilder(classDefBy(ufi), saves.values)
     val shareCount = shareCountAdd(holding(SHARE_COUNT_MARKER), ufi, commentCount.returnType)
-    val ufiParts = likes + mapOf(COMMENT_BUTTON to commentButton, COMMENT_COUNT to commentCount, REPOST_COUNT to repostCount)
+    // The More button, built by the column and by a paged card's More builder alike (#647).
+    val (more, pagedMore) = moreBuilders(classDefBy(ufi))
+    val ufiParts = likes + mapOf(
+        COMMENT_BUTTON to commentButton, COMMENT_COUNT to commentCount, REPOST_COUNT to repostCount,
+        MORE_PARTS[0] to more, MORE_PARTS[1] to pagedMore,
+    )
     // The big pause icon and the sound button of a paused reel (#686).
     val pauses = PAUSE_PARTS.associateWith { holding(it.marker) }
     requirePauseBuilders(pauses)
@@ -458,9 +489,17 @@ private fun BytecodePatchContext.hideCommentBar(bar: CommentBar) {
 /**
  * The reply bar's controller under a reel opened from a chat: [show], its showReplyBar, and
  * [created], its onViewCreated, each read the controller's hidden flag once, at [shown] and [made].
- * The viewer's source is in [source].
+ * The viewer's source is in [source], and its config is at [config], or null on a build where the
+ * controller holds no one way to it, which hides the bar by the source alone.
  */
-internal class DirectReplyBar(val show: Method, val shown: FlagRead, val created: Method, val made: FlagRead, val source: String)
+internal class DirectReplyBar(
+    val show: Method,
+    val shown: FlagRead,
+    val created: Method,
+    val made: FlagRead,
+    val source: String,
+    val config: ViewerConfigPath?,
+)
 
 /**
  * A read of the reply bar's hidden flag: instruction [at], into v[flag], off the controller in
@@ -479,7 +518,10 @@ internal class FlagRead(val at: Int, val flag: Int, val controller: Int, val kep
  * flag once and, when it's set, calls the hide on the controller it read it off, which is what
  * makes it the hidden flag. A hook right after either read only adds to the flag. It reads the
  * source off the register the flag came off, which the read itself proves is the controller, so
- * the two registers have to differ, and nothing may jump to just past the read.
+ * the two registers have to differ, and nothing may jump to just past the read. The viewer's config
+ * is one object away ([viewerConfigPath]), for a chat's reel that opens as its Blend's (#804), and
+ * the extension reads it off the controller, so the controller's class has to be public too; a build
+ * without that one way gets a warning, and the bar goes by the source alone.
  */
 private fun BytecodePatchContext.directReplyBar(show: Method, hide: Method, created: Method): DirectReplyBar {
     val type = created.definingClass
@@ -532,10 +574,18 @@ private fun BytecodePatchContext.directReplyBar(show: Method, hide: Method, crea
     if (!hides) {
         throw PatchException("$what: onViewCreated doesn't call the hide on the controller right after finding the hidden flag $flag set")
     }
+    val config = try {
+        if (!AccessFlags.PUBLIC.isSet(controller.accessFlags)) throw PatchException("$what: the controller isn't public")
+        viewerConfigPath(what, type)
+    } catch (refusal: PatchException) {
+        patchLog.warning("${refusal.message}. A chat's reel opened as its Blend's keeps the reply bar.")
+        null
+    }
     return DirectReplyBar(
         show, flagRead(show, shownAt, "$what: its show"),
         created, flagRead(created, madeAt, "$what: onViewCreated"),
         "${source.definingClass}->${source.name}:${source.type}",
+        config,
     )
 }
 
@@ -575,9 +625,28 @@ private fun flagRead(method: Method, at: Int, what: String): FlagRead {
  * source, by adding to Instagram's own hidden flag right where the show and onViewCreated read it:
  * a flag already set stays set, and a clear one becomes the hook's answer. The show then sets the
  * bar gone through its own visibility call, and onViewCreated takes its own branch to Instagram's
- * hide. The flag's field is never written, so a no from the hook is Instagram's own behavior.
+ * hide. The flag's field is never written, so a no from the hook is Instagram's own behavior. The
+ * hook also gets the controller, and the extension's [REPLY_BAR_CONFIG] bridge, written here, reads
+ * the viewer's config off it, so nothing in Instagram's code branches on the config or holds it. A
+ * build without one way to the config keeps the stub, which answers none.
  */
 private fun BytecodePatchContext.hideDirectReplyBar(bar: DirectReplyBar) {
+    bar.config?.let { path ->
+        // A controller without its state answers no config. No register reaches a label holding two types.
+        fillStub(
+            DECLUTTER, REPLY_BAR_CONFIG, "Ljava/lang/Object;", 1,
+            """
+                check-cast p0, ${bar.created.definingClass}
+                iget-object p0, p0, ${path.holder}
+                if-nez p0, :read
+                const/4 p0, 0x0
+                return-object p0
+                :read
+                iget-object p0, p0, ${path.config}
+                return-object p0
+            """,
+        )
+    }
     for ((found, read) in listOf(bar.show to bar.shown, bar.created to bar.made)) {
         val method = mutable(found)
         val after = read.at + 1
@@ -586,7 +655,7 @@ private fun BytecodePatchContext.hideDirectReplyBar(bar: DirectReplyBar) {
             """
                 if-nez v${read.flag}, :hidden
                 iget-object v${read.flag}, v${read.controller}, ${bar.source}
-                invoke-static { v${read.flag} }, $HIDE_DIRECT_REPLY_BAR
+                invoke-static { v${read.flag}, v${read.controller} }, $HIDE_DIRECT_REPLY_BAR
                 move-result v${read.flag}
             """,
             ExternalLabel("hidden", method.getInstruction(after)),
@@ -641,22 +710,25 @@ internal class SocialContextRead(val method: Method, val at: Int, val type: Int,
 /**
  * Finds where the method deciding on the social context line reads the line's type, before
  * anything changes. The method answers a boolean, whether to show the line. It makes the line with
- * a call and reads its type straight off the answer: a field holding an enum naming
- * [SOCIAL_CONTEXT_TYPES], whose ordinal it asks later. That read has to be there once, and nothing
- * may jump to just past it.
+ * a call (or from 457 is handed it) and reads its type straight off it: a field holding an enum
+ * naming [SOCIAL_CONTEXT_TYPES], whose ordinal it asks later. That read has to be there once, and
+ * nothing may jump to just past it.
  */
 private fun BytecodePatchContext.socialContextRead(method: Method): SocialContextRead {
     val what = "$PATCH: ${method.definingClass}->${method.name}, holding the $SOCIAL_CONTEXT_CHECK marker,"
     if (method.implementation == null || method.returnType != "Z") throw PatchException("$what is not a check answering a boolean")
     val code = method.implementation!!.instructions.toList()
+    val parameters = method.parameterTypes.map(CharSequence::toString)
     val reads = code.indices.filter { at ->
         val read = code[at]
         val field = (read as? ReferenceInstruction)?.reference as? FieldReference
-        val made = code.getOrNull(at - 1)
-        if (read.opcode != Opcode.IGET_OBJECT || field == null || made?.opcode != Opcode.MOVE_RESULT_OBJECT) return@filter false
+        if (read.opcode != Opcode.IGET_OBJECT || field == null) return@filter false
         val registers = read as TwoRegisterInstruction
-        (made as OneRegisterInstruction).registerA == registers.registerB &&
-            (at + 1 until code.size).any { code[it].asksOrdinalOf(registers.registerA) } && namesSocialContextTypes(field.type)
+        val made = code.getOrNull(at - 1)
+        // From 457 the line comes in as a parameter (LX/0Iqx; to LX/0Iqw;->A06 on 386314341).
+        val madeOrHanded = made?.opcode == Opcode.MOVE_RESULT_OBJECT && (made as OneRegisterInstruction).registerA == registers.registerB ||
+            field.definingClass in parameters
+        madeOrHanded && (at + 1 until code.size).any { code[it].asksOrdinalOf(registers.registerA) } && namesSocialContextTypes(field.type)
     }
     val read = reads.singleOrNull() ?: throw PatchException(
         "$what: expected it to read the type of the line it makes, an enum naming $SOCIAL_CONTEXT_TYPES, once, found ${reads.size}",
@@ -795,6 +867,35 @@ private fun repostCountBuilder(ufi: ClassDef, saves: Collection<Method>): Method
     )
     requireUfiBuilder("repost count", count, ufi.type)
     return count
+}
+
+/**
+ * The More button's builders in the clips UFI [ufi] (#647): the one method of the UFI loading
+ * [MORE_BUTTON_NAME], a static builder answering the button, and the one loading [PAGED_MORE], a
+ * paged card's, an instance builder calling it and answering the same.
+ */
+private fun BytecodePatchContext.moreBuilders(ufi: ClassDef): Pair<Method, Method> {
+    fun one(name: String): Method {
+        val found = ufi.methods.filter { it.implementation != null && loadsString(it, name) }
+        return found.singleOrNull() ?: throw PatchException(
+            "$PATCH: expected one method of ${ufi.type} loading \"$name\", found ${found.map { it.name }}",
+        )
+    }
+    val more = one(MORE_BUTTON_NAME)
+    if (!AccessFlags.STATIC.isSet(more.accessFlags) || !more.returnType.startsWith("L")) {
+        throw PatchException("$PATCH: ${ufi.type}->${more.name}, building the More button, is not a static builder answering a component")
+    }
+    val paged = one(PAGED_MORE)
+    requireUfiBuilder("paged card's More button", paged, ufi.type)
+    val callsMore = paged.implementation!!.instructions.any { instruction ->
+        val called = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+        called != null && called.definingClass == ufi.type && called.name == more.name &&
+            called.parameterTypes.map { it.toString() } == more.parameterTypes.map { it.toString() }
+    }
+    if (paged.returnType != more.returnType || !callsMore) {
+        throw PatchException("$PATCH: ${ufi.type}->${paged.name}, a paged card's More builder, doesn't call ${more.name} and answer what it does")
+    }
+    return more to paged
 }
 
 /**

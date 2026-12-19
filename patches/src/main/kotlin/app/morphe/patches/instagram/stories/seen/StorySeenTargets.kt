@@ -21,10 +21,12 @@ import app.morphe.patches.instagram.misc.extension.requireThisIntact
 import app.morphe.patches.instagram.misc.extension.stringLoadedAt
 import app.morphe.patches.instagram.misc.extension.uniqueMethod
 import app.morphe.patches.instagram.misc.settings.EXTENSION_ROOT
+import app.morphe.util.ControlFlow
 import app.morphe.util.entryReads
 import app.morphe.util.extendsClass
 import app.morphe.util.literalReads
 import app.morphe.util.namedRegisters
+import app.morphe.util.readOnly
 import app.morphe.util.readsAfter
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -255,7 +257,7 @@ internal fun BytecodePatchContext.findStorySeen(): StorySeenTargets {
  * shared strings, which Redex picks differently per build (451's 385713073 asks a pool for
  * [FORCE_SEEN_KEY]). The pools themselves aren't taken, though they hold the strings.
  */
-private fun BytecodePatchContext.methodLoading(what: String, vararg strings: String): MutableMethod {
+internal fun BytecodePatchContext.methodLoading(what: String, vararg strings: String): MutableMethod {
     val found = classesLoadingString(strings.first()).flatMap { owner ->
         owner.methods.filter { method -> !method.isStringPool() && strings.all { loadsString(method, it) } }
     }
@@ -332,9 +334,12 @@ private fun requireSendLeavesItsBatchAlone(send: Method, build: Int, batchClass:
     val where = "${send.definingClass}->${send.name}"
     val register = send.parameterRegisterNumber(0)
     val code = send.code()
+    // 457's send hands the batch to the request's success callback once the request is built, and
+    // only what can run before the request can change what it sends.
+    val beforeRequest = leadingTo(send, build)
     code.forEachIndexed { index, instruction ->
         val named = instruction.namedRegisters()
-        if (index == build || register !in named) return@forEachIndexed
+        if (index == build || index !in beforeRequest || register !in named) return@forEachIndexed
         val called = instruction.methodReference()
         if (instruction.opcode in IGETS) {
             if (!onlyAsked(code, index, register)) {
@@ -353,6 +358,19 @@ private fun requireSendLeavesItsBatchAlone(send: Method, build: Int, batchClass:
             refuse("$where hands its batch to ${called ?: instruction.opcode.name} at instruction $index, before the request, which may change what it sends") // opcode-name-ok
         }
     }
+}
+
+/** The instructions of [method] some path leads from to instruction [at], along a branch, a switch or a catch. */
+private fun leadingTo(method: Method, at: Int): Set<Int> {
+    val flow = try { ControlFlow.of(method) } catch (failure: IllegalArgumentException) {
+        refuse("${method.definingClass}->${method.name} has control flow the patch can't follow: ${failure.message}")
+    }
+    val into = Array(flow.instructions.size) { mutableListOf<Int>() }
+    for (from in flow.instructions.indices) for (to in flow.normal[from] + flow.exceptional[from]) into[to] += from
+    val reached = mutableSetOf<Int>()
+    val waiting = ArrayDeque(listOf(at))
+    while (waiting.isNotEmpty()) for (from in into[waiting.removeFirst()]) if (reached.add(from)) waiting += from
+    return reached
 }
 
 /**
@@ -653,7 +671,7 @@ private fun BytecodePatchContext.requireEveryRouteToTheRequest(
     classDefForEach { classDef ->
         if (classDef.type.startsWith(EXTENSION_ROOT) || classDef.type !in calling) return@classDefForEach
         for (method in classDef.methods) {
-            method.implementation?.instructions?.forEachIndexed { index, instruction ->
+            method.readOnly().implementation?.instructions?.forEachIndexed { index, instruction ->
                 if (instruction.methodReference()?.sameAs(request) == true) callers += method to index
             }
         }
@@ -770,8 +788,9 @@ private fun BytecodePatchContext.constantAt(code: List<Instruction>, at: Int, re
 /**
  * The public getter of the account the store sends for, the instance method taking nothing that
  * answers a [USER_SESSION], declared on the store or the closest class it extends that has one.
+ * The story like store's is found the same way ([findStoryAnswers]).
  */
-private fun BytecodePatchContext.sessionGetter(storeClass: ClassDef): Method {
+internal fun BytecodePatchContext.sessionGetter(storeClass: ClassDef): Method {
     var type: String? = storeClass.type
     repeat(8) {
         val classDef = type?.takeIf { it != OBJECT }?.let { classDefByOrNull(it) } ?: return@repeat
@@ -971,7 +990,7 @@ internal fun StorySeenTargets.fillStubs() {
     )
 }
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.methodReference(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference
 

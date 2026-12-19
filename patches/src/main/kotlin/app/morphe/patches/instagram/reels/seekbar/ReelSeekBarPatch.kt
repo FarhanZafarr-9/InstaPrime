@@ -32,6 +32,7 @@ import app.morphe.patches.instagram.misc.settings.EXTENSION_ROOT
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.ControlFlow
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -67,7 +68,8 @@ internal const val LISTEN = "$EXTENSION_PACKAGE/reels/ReelSeekTouch;->listen(Lan
  */
 // 451: 0x82091900291476. 452 moved it to 0x82090f00291471, 453 to 0x8208fe00291415 (config index -10, slot -5),
 // 454 to 0x8208d0002913a8, 455 to 0x8208c200291371 and 456 to 0x8208b900291365; same three readers.
-internal const val ORGANIC_MIN_SECONDS = 0x8208b900291365L
+// 457 moved it from 456's 0x8208b900291365.
+internal const val ORGANIC_MIN_SECONDS = 0x8208b100291340L
 internal const val ORGANIC_MIN_SECONDS_READS = 3
 
 /**
@@ -76,7 +78,8 @@ internal const val ORGANIC_MIN_SECONDS_READS = 3
  */
 // 451: 0x8109190010330c. 452 moved it to 0x81090f00103271, 453 to 0x8108fe00103259, 454 to 0x8108d00010323f
 // 455 to 0x8108c2001031f3 and 456 to 0x8108b9001031f3, read by the same seek bar row state.
-internal const val ORGANIC_LAZY = 0x8108b9001031f3L
+// 457 moved it from 456's 0x8108b9001031f3.
+internal const val ORGANIC_LAZY = 0x8108b1001031dcL
 internal const val ORGANIC_LAZY_READS = 1
 
 internal const val PASS_THROUGH = "$REEL_SEEK_BAR->passThrough(I)Z"
@@ -87,8 +90,10 @@ internal const val PASS_THROUGH = "$REEL_SEEK_BAR->passThrough(I)Z"
  * enableUniversalScrubberPassThroughGesture and enableScrubberPassThroughGesture. 456 reads each once, in the
  * builder of that config (on 456's 386214574 LX/0JBj->A01), which also reads [ORGANIC_MIN_SECONDS].
  */
-internal const val UNIVERSAL_PASS_THROUGH = 0x8108b9001431f6L
-internal const val ATTACHED_PASS_THROUGH = 0x8108b9001131f4L
+// 457 moved it from 456's 0x8108b9001431f6.
+internal const val UNIVERSAL_PASS_THROUGH = 0x8108b1001431dfL
+// 457 moved it from 456's 0x8108b9001131f4.
+internal const val ATTACHED_PASS_THROUGH = 0x8108b1001131ddL
 
 /**
  * What the check of whether a reel gets the attached bar takes: the session, the reel's length and two
@@ -200,6 +205,10 @@ private const val STRING = "Ljava/lang/String;"
  * the reel brings back, and that drag is off on many accounts. The scrubber config's two reads of whether it's
  * on go to the extension too, which answers yes while that switch hides the bars.
  *
+ * The Reels controller's seek also kept each drag's position on the reel for its next resume, which often returned
+ * before using it, so a later pause and play jumped back to an old drag (#938). The seek clears it once the player has
+ * the position ([applySeekTarget]).
+ *
  * Every read is found by its server id and counted, each is checked against the seek bar's methods it
  * sits in, and the bar's class and method, the binder and the strip's listener call are
  * checked, all before anything changes. A build that differs stops the patch naming what it couldn't find, and nothing is half
@@ -217,7 +226,10 @@ val reelSeekBarPatch = bytecodePatch(
 
     execute {
         requireStatusMethod("reelSeekBar")
-        applyReelSeekBar(findReelSeekBarSites())
+        val sites = findReelSeekBarSites()
+        val seekTarget = findSeekTargetSite()
+        applyReelSeekBar(sites)
+        applySeekTarget(seekTarget)
         enableStatus("reelSeekBar")
     }
 }
@@ -607,7 +619,7 @@ internal fun BytecodePatchContext.findBindSite(row: Method, lazy: FlagLoad): Bin
     classDefForEach { classDef ->
         if (classDef.type !in loading || classDef.type.startsWith(EXTENSION_ROOT)) return@classDefForEach
         classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            val code = method.readOnly().implementation?.instructions?.toList() ?: return@forEach
             if (code.any { it.methodSignature() == SET_TAG } && code.indices.any { tagLoadedAt(code, it) }) {
                 tagging += method
             }
@@ -983,7 +995,7 @@ private fun FlagLoad.signature() = "$type->$name(${parameters.joinToString("")})
 
 private fun Method.signature() = "$definingClass->$name(${parameterTypes.joinToString("")})$returnType"
 
-private fun Method.calledSignatures(): Set<String> = implementation?.instructions
+private fun Method.calledSignatures(): Set<String> = readOnly().implementation?.instructions
     ?.mapNotNull { ((it as? ReferenceInstruction)?.reference as? MethodReference) }
     ?.map { "${it.definingClass}->${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" }
     ?.toSet() ?: emptySet()

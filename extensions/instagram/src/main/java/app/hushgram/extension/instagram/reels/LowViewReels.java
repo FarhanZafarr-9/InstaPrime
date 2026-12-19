@@ -5,6 +5,7 @@
 package app.hushgram.extension.instagram.reels;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,16 +26,19 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  * callback takes, already turned into clips items, with the viewer's module name. Only the Reels
  * tab's pages are filtered, so a reel opened from search, a profile, Saved or a message still plays.
  *
- * <p>A reel goes when its post is outside a number the user typed: fewer views than the minimum or
- * more than the maximum, fewer likes than the minimum, fewer likes or comments for each 1,000 views
- * than asked, a video shorter than the shortest or longer than the longest, or posted longer ago than
- * the maximum age. A number of 0 leaves that one alone, and a post that doesn't carry what a number
+ * <p>A reel goes when its post is outside a number the user typed: fewer views, likes, comments,
+ * shares or saves than the minimum or more than the maximum, fewer likes or comments for each 1,000
+ * views than asked, a video shorter than the shortest or longer than the longest, or posted longer ago
+ * than the maximum age. A number of 0 leaves that one alone, and a post that doesn't carry what a number
  * looks at stays for that number. Instagram 453 sends most Reels tab posts with no view count at all
  * but with their likes, so likes are what judges most reels there. Every reel from an account the
  * user follows stays. A page where every reel would go keeps every item, since Instagram keeps an
  * empty page as the tab's end, and the report counts it. Once the viewer holds reels, {@link #added}
  * takes those reels out where its data source takes the page in, even when none stay, so short
- * pages of one to three reels don't slip through whole (#780). Newest first puts the reels a page keeps in the order they
+ * pages of one to three reels don't slip through whole (#780), and {@link #single} does the same for the
+ * reels Instagram's adapter inserts one at a time (#921). The first add, which brings the tab's head
+ * pages in while the viewer holds nothing yet, keeps the reel the tab opens on and loses the others
+ * outside the numbers (#921). Newest first puts the reels a page keeps in the order they
  * were posted, newest on top, in the places reels held. Off, paused, before the settings are read, or
  * when anything throws, the page comes back as it came, the same list.
  *
@@ -51,6 +55,9 @@ public final class LowViewReels {
     /** The diagnostic counter route of the lists the Reels viewer's data source adds once it holds reels. */
     static final String ADDED_ROUTE = "Low view reels added";
 
+    /** The diagnostic counter route of the reels Instagram's Reels adapter inserts one at a time (#921). */
+    static final String INSERTED_ROUTE = "Low view reels inserted";
+
     /** The reason, and kind, of an item whose view count is under the minimum. */
     static final String BELOW = "below the minimum";
 
@@ -59,6 +66,21 @@ public final class LowViewReels {
 
     /** The reason, and kind, of an item whose like count is under the minimum likes. */
     static final String FEW_LIKES = "below the minimum likes";
+
+    /** The reason, and kind, of an item whose like count is over the maximum likes. */
+    static final String MANY_LIKES = "above the maximum likes";
+
+    /** The reasons, and kinds, of an item with fewer or more comments than asked. */
+    static final String FEW_COMMENTS = "below the minimum comments";
+    static final String MANY_COMMENTS = "above the maximum comments";
+
+    /** The reasons, and kinds, of an item shared fewer or more times than asked. */
+    static final String FEW_SHARES = "below the minimum shares";
+    static final String MANY_SHARES = "above the maximum shares";
+
+    /** The reasons, and kinds, of an item saved fewer or more times than asked. */
+    static final String FEW_SAVES = "below the minimum saves";
+    static final String MANY_SAVES = "above the maximum saves";
 
     /** The reason, and kind, of an item with fewer likes for each 1,000 views than asked. */
     static final String FEW_LIKES_FOR_VIEWS = "few likes for its views";
@@ -81,12 +103,23 @@ public final class LowViewReels {
     static final String NO_VIEWS = "no view count";
     static final String NO_LIKES = "no like count";
     static final String NO_COMMENTS = "no comment count";
+    static final String NO_SHARES = "no share count";
+    static final String NO_SAVES = "no save count";
     static final String NO_LENGTH = "no length";
     static final String NO_TIME = "no post time";
     static final String FOLLOWED = "followed author kept";
 
     /** The kind counted for a page left whole because every reel in it matched. */
     static final String PAGE_KEPT = "page kept whole";
+
+    /** The kind counted for the reel a viewer opens on, kept though it's outside the numbers (#921). */
+    static final String OPENING_KEPT = "opening reel kept";
+
+    /**
+     * The kind counted for an add left whole because every reel in it matched while the viewer held only
+     * the reel it opened on; emptied, it leaves the tab on Instagram's loading placeholder (#921).
+     */
+    static final String ADD_KEPT = "add kept behind the opening reel";
 
     /** The kind counted for a page whose reels Newest first put in a new order. */
     static final String NEWEST_FIRST = "page put newest first";
@@ -121,6 +154,16 @@ public final class LowViewReels {
             return NO_COUNT;
         }
 
+        /** How many times the post was shared, or {@link #NO_COUNT} when it doesn't say. */
+        default long shares(Object media) {
+            return NO_COUNT;
+        }
+
+        /** How many times the post was saved, or {@link #NO_COUNT} when it doesn't say. */
+        default long saves(Object media) {
+            return NO_COUNT;
+        }
+
         /** The post's video length in seconds, or {@link #NO_SECONDS} when it has none. */
         default double seconds(Object media) {
             return NO_SECONDS;
@@ -140,6 +183,13 @@ public final class LowViewReels {
         int minViews;
         int maxViews;
         int minLikes;
+        int maxLikes;
+        int minComments;
+        int maxComments;
+        int minShares;
+        int maxShares;
+        int minSaves;
+        int maxSaves;
         int likesPerThousand;
         int commentsPerThousand;
         int shortest;
@@ -159,6 +209,29 @@ public final class LowViewReels {
 
         Rules minLikes(int value) {
             minLikes = value;
+            return this;
+        }
+
+        Rules maxLikes(int value) {
+            maxLikes = value;
+            return this;
+        }
+
+        Rules comments(int min, int max) {
+            minComments = min;
+            maxComments = max;
+            return this;
+        }
+
+        Rules shares(int min, int max) {
+            minShares = min;
+            maxShares = max;
+            return this;
+        }
+
+        Rules saves(int min, int max) {
+            minSaves = min;
+            maxSaves = max;
             return this;
         }
 
@@ -194,8 +267,9 @@ public final class LowViewReels {
 
         /** Whether any number takes posts out. */
         boolean judges() {
-            return minViews > 0 || maxViews > 0 || minLikes > 0 || likesPerThousand > 0 || commentsPerThousand > 0
-                    || shortest > 0 || longest > 0 || maxAgeDays > 0;
+            return minViews > 0 || maxViews > 0 || minLikes > 0 || maxLikes > 0 || likesPerThousand > 0
+                    || minComments > 0 || maxComments > 0 || commentsPerThousand > 0 || minShares > 0 || maxShares > 0
+                    || minSaves > 0 || maxSaves > 0 || shortest > 0 || longest > 0 || maxAgeDays > 0;
         }
 
         /** Whether a page has anything done to it: a number, or Newest first. */
@@ -216,21 +290,36 @@ public final class LowViewReels {
                 if (minViews > 0 && views < minViews) return BELOW;
                 if (maxViews > 0 && views > maxViews) return ABOVE;
             }
-            if (minLikes > 0 || likesPerThousand > 0) {
+            if (minLikes > 0 || maxLikes > 0 || likesPerThousand > 0) {
                 long likes = reader.likes(media);
                 if (likes == NO_COUNT) {
                     FeedFilterCounters.sawKind(route, NO_LIKES);
                 } else {
                     if (minLikes > 0 && likes < minLikes) return FEW_LIKES;
+                    if (maxLikes > 0 && likes > maxLikes) return MANY_LIKES;
                     if (likesPerThousand > 0 && views > 0 && likes * 1000 < (long) likesPerThousand * views) {
                         return FEW_LIKES_FOR_VIEWS;
                     }
                 }
             }
-            if (commentsPerThousand > 0 && views > 0) {
+            boolean perThousand = commentsPerThousand > 0 && views > 0;
+            if (minComments > 0 || maxComments > 0 || perThousand) {
                 long comments = reader.comments(media);
-                if (comments == NO_COUNT) FeedFilterCounters.sawKind(route, NO_COMMENTS);
-                else if (comments * 1000 < (long) commentsPerThousand * views) return FEW_COMMENTS_FOR_VIEWS;
+                if (comments == NO_COUNT) {
+                    FeedFilterCounters.sawKind(route, NO_COMMENTS);
+                } else {
+                    if (minComments > 0 && comments < minComments) return FEW_COMMENTS;
+                    if (maxComments > 0 && comments > maxComments) return MANY_COMMENTS;
+                    if (perThousand && comments * 1000 < (long) commentsPerThousand * views) return FEW_COMMENTS_FOR_VIEWS;
+                }
+            }
+            if (minShares > 0 || maxShares > 0) {
+                String why = outside(reader.shares(media), minShares, maxShares, FEW_SHARES, MANY_SHARES, NO_SHARES, route);
+                if (why != null) return why;
+            }
+            if (minSaves > 0 || maxSaves > 0) {
+                String why = outside(reader.saves(media), minSaves, maxSaves, FEW_SAVES, MANY_SAVES, NO_SAVES, route);
+                if (why != null) return why;
             }
             if (shortest > 0 || longest > 0) {
                 double seconds = reader.seconds(media);
@@ -243,6 +332,20 @@ public final class LowViewReels {
                 if (posted <= 0) FeedFilterCounters.sawKind(route, NO_TIME);
                 else if (nowSeconds - posted > maxAgeDays * DAY_SECONDS) return TOO_OLD;
             }
+            return null;
+        }
+
+        /**
+         * [below] when [count] is under [min], [above] when it's over [max], each only when set, and
+         * null otherwise. A post that doesn't say is counted under [none] and stays.
+         */
+        private static String outside(long count, int min, int max, String below, String above, String none, String route) {
+            if (count == NO_COUNT) {
+                FeedFilterCounters.sawKind(route, none);
+                return null;
+            }
+            if (min > 0 && count < min) return below;
+            if (max > 0 && count > max) return above;
             return null;
         }
     }
@@ -276,6 +379,18 @@ public final class LowViewReels {
         public long comments(Object media) {
             Integer comments = commentCount(media);
             return comments == null ? NO_COUNT : comments.longValue();
+        }
+
+        @Override
+        public long shares(Object media) {
+            Integer shares = shareCount(media);
+            return shares == null ? NO_COUNT : shares.longValue();
+        }
+
+        @Override
+        public long saves(Object media) {
+            Integer saves = saveCount(media);
+            return saves == null ? NO_COUNT : saves.longValue();
         }
 
         @Override
@@ -337,7 +452,9 @@ public final class LowViewReels {
                     reels++;
                     posts[at] = media;
                     why = rules.reason(reader, media, nowSeconds, ROUTE);
-                    if (why != null && reader.followed(media)) {
+                    boolean followed = why != null && reader.followed(media);
+                    judged("page", reader, media, nowSeconds, why, followed);
+                    if (followed) {
                         FeedFilterCounters.sawKind(ROUTE, FOLLOWED);
                         why = null;
                     }
@@ -394,39 +511,92 @@ public final class LowViewReels {
      * inserts one among them, with the viewer's module name and [held], how many items it holds
      * already. {@link #page} keeps a page whole when every reel on it would go, and the Reels tab's
      * pages hold one to three reels, so with a length or age set most short or old reels came through
-     * that way (#780). Once the viewer holds more than one item, every reel outside the numbers goes
-     * here, even when nothing else in the list stays: one item may be no more than the placeholder
-     * Instagram shows while a page loads, so the viewer always keeps a reel to stand on. Reels from
-     * accounts the user follows stay. Answers [items] itself for any other viewer, before that, when
-     * nothing goes, when the switch is off or paused, or when anything goes wrong. Never throws.
+     * that way (#780). Once the viewer holds an item, every reel outside the numbers goes here, even
+     * when nothing else in the list stays. The data source drops the placeholder it shows while a page
+     * loads before it adds, so the first add, which brings in the tab's head pages, comes while it
+     * holds nothing; that add keeps its first reel, the one the tab opens on, and loses only the others
+     * outside the numbers (#921). The next add comes while it holds that reel alone, and is judged
+     * whole, but an add that would lose every reel then stays as it came: emptied, it leaves the tab on
+     * Instagram's loading placeholder, which asks for no more pages until the user scrolls back to it.
+     * A later add that loses every reel has the viewer asked for its next page ({@link ReelsAdds#emptied}).
+     * Reels from accounts the user follows stay. Answers [items] itself for any other
+     * viewer, when nothing goes, when the switch is off or paused, or when anything goes wrong. Never
+     * throws.
      */
     public static List<?> added(List<?> items, String module, int held) {
         return added(items, module, held, PATCHED, LowViewReels::rulesWhenOn, LowViewReels::nowSeconds);
     }
 
     static List<?> added(List<?> items, String module, int held, Reader reader, Supplier<Rules> rulesOf, LongSupplier now) {
+        return judgedOnceHeld(items, module, held, reader, rulesOf, now, ADDED_ROUTE, "added", "reels items added", true);
+    }
+
+    /**
+     * Injected first thing where Instagram's Reels adapter inserts one reel among the others, with the
+     * module name of the data source it goes into and [held], how many items that holds already. These
+     * inserts skip the data source's list add, so {@link #added} never sees them, and old or little-liked
+     * reels came in this way (#921). Answers 1 when {@link #added} would take the reel out of a list of
+     * one, so the insert answers false as it does for a position it can't take, and 0 to let it in: off,
+     * paused, another viewer, a viewer holding nothing yet (the reel is the one it opens on), a
+     * followed author, or anything going wrong. Never throws.
+     */
+    public static int single(Object item, String module, int held) {
+        return single(item, module, held, PATCHED, LowViewReels::rulesWhenOn, LowViewReels::nowSeconds);
+    }
+
+    static int single(Object item, String module, int held, Reader reader, Supplier<Rules> rulesOf, LongSupplier now) {
+        if (item == null) return 0;
+        List<?> kept = judgedOnceHeld(Collections.singletonList(item), module, held, reader, rulesOf, now, INSERTED_ROUTE,
+                "inserted", "reels item inserted", false);
+        return kept != null && kept.isEmpty() ? 1 : 0;
+    }
+
+    /**
+     * [items] without the reels outside the numbers, counted under [route]; [label] names the reels in
+     * the debug log and [where] names the hook when it throws. While the viewer holds nothing, [held],
+     * the first reel stays whatever it is, so the viewer always has one to open on. With [wholeBehindOpening],
+     * a list that would lose every reel while the viewer holds one item comes back as it came. See
+     * {@link #added}.
+     */
+    private static List<?> judgedOnceHeld(List<?> items, String module, int held, Reader reader, Supplier<Rules> rulesOf,
+            LongSupplier now, String route, String label, String where, boolean wholeBehindOpening) {
         if (items == null) return null;
         try {
-            if (held <= 1 || !PaidPartnershipReels.pickedByInstagram(module)) return items;
+            if (!PaidPartnershipReels.pickedByInstagram(module)) return items;
             int size = items.size();
             if (size == 0) return items;
             Rules rules = rulesOf.get();
             if (rules == null || !rules.anything()) return items;
-            FeedFilterCounters.sawList(ADDED_ROUTE, size);
+            FeedFilterCounters.sawList(route, size);
             long nowSeconds = now.getAsLong();
+            boolean opening = held <= 0;
+            if (held <= 1) {
+                Logger.printDebug(() -> "Low view reels: " + label + " " + size + " items while the viewer holds " + held);
+            }
 
             boolean[] goes = new boolean[size];
             Map<String, Integer> reasons = new LinkedHashMap<>();
             int matched = 0;
+            int reels = 0;
             int at = 0;
+            boolean first = true;
             for (Object item : items) {
                 if (at >= size) return items;
                 Object media = item == null ? null : reader.media(item);
-                String why = media == null ? null : rules.reason(reader, media, nowSeconds, ADDED_ROUTE);
-                if (why != null && reader.followed(media)) {
-                    FeedFilterCounters.sawKind(ADDED_ROUTE, FOLLOWED);
+                if (media != null) reels++;
+                String why = media == null ? null : rules.reason(reader, media, nowSeconds, route);
+                boolean followed = why != null && reader.followed(media);
+                if (media != null) judged(label, reader, media, nowSeconds, why, followed);
+                if (followed) {
+                    FeedFilterCounters.sawKind(route, FOLLOWED);
                     why = null;
                 }
+                if (why != null && opening && first) {
+                    FeedFilterCounters.sawKind(route, OPENING_KEPT);
+                    Logger.printDebug(() -> "Low view reels: kept the first " + label + " reel, the one the viewer opens on");
+                    why = null;
+                }
+                if (media != null) first = false;
                 if (why != null) {
                     matched++;
                     Integer before = reasons.get(why);
@@ -436,23 +606,53 @@ public final class LowViewReels {
             }
             // A list that changed size while it was read isn't one this can rebuild.
             if (at != size || matched == 0) return items;
+            if (wholeBehindOpening && held == 1 && matched == reels) {
+                FeedFilterCounters.sawKind(route, ADD_KEPT);
+                int whole = reels;
+                Logger.printDebug(() -> "Low view reels: kept all " + whole + " " + label
+                        + " reels, the viewer holds only the reel it opened on");
+                return items;
+            }
+            if (matched == reels
+                    && ReelsAdds.emptied(held, wholeBehindOpening, module, route, FamilyNames.LOW_VIEW_REELS, "Low view reels")) {
+                return items;
+            }
 
             List<Object> kept = new ArrayList<>(size - matched);
             for (at = 0; at < size; at++) {
                 if (!goes[at]) kept.add(items.get(at));
             }
             for (Map.Entry<String, Integer> reason : reasons.entrySet()) {
-                FeedFilterCounters.removed(ADDED_ROUTE, reason.getValue(), reason.getKey());
+                FeedFilterCounters.removed(route, reason.getValue(), reason.getKey());
             }
             for (int count = 0; count < matched; count++) HookStatus.counted(FamilyNames.LOW_VIEW_REELS, REMOVED);
             int left = kept.size();
             int removed = matched;
-            Logger.printDebug(() -> "Low view reels: took " + removed + " of " + size + " added reels out, " + left + " left");
+            Logger.printDebug(() -> "Low view reels: took " + removed + " of " + size + " " + label + " reels out, " + left + " left");
             return kept;
         } catch (Throwable failure) {
-            HookStatus.threw(FamilyNames.LOW_VIEW_REELS, "reels items added", failure);
+            HookStatus.threw(FamilyNames.LOW_VIEW_REELS, where, failure);
             return items;
         }
+    }
+
+    /**
+     * Logs, with debug logging on, what [label]'s hook read off one reel and what it made of it: [why]
+     * it's outside the numbers, or null, and whether a [followed] author keeps it anyway.
+     */
+    private static void judged(String label, Reader reader, Object media, long nowSeconds, String why, boolean followed) {
+        Logger.printDebug(() -> "Low view reels: " + label + " reel, " + describe(reader, media, nowSeconds) + ": "
+                + (why == null ? "inside the numbers" : followed ? "followed, kept though " + why : why));
+    }
+
+    /** A reel's views, likes and age in days for the debug log, "none" for a count it doesn't carry. */
+    static String describe(Reader reader, Object media, long nowSeconds) {
+        long views = reader.views(media);
+        long likes = reader.likes(media);
+        long posted = reader.postedAt(media);
+        return "views " + (views == NO_COUNT ? "none" : String.valueOf(views))
+                + ", likes " + (likes == NO_COUNT ? "none" : String.valueOf(likes))
+                + ", " + (posted <= 0 ? "no post time" : ((nowSeconds - posted) / DAY_SECONDS) + " days old");
     }
 
     /**
@@ -498,6 +698,10 @@ public final class LowViewReels {
                 .minViews(Settings.MIN_REEL_VIEWS.get())
                 .maxViews(Settings.MAX_REEL_VIEWS.get())
                 .minLikes(Settings.MIN_REEL_LIKES.get())
+                .maxLikes(Settings.MAX_REEL_LIKES.get())
+                .comments(Settings.MIN_REEL_COMMENTS.get(), Settings.MAX_REEL_COMMENTS.get())
+                .shares(Settings.MIN_REEL_SHARES.get(), Settings.MAX_REEL_SHARES.get())
+                .saves(Settings.MIN_REEL_SAVES.get(), Settings.MAX_REEL_SAVES.get())
                 .likesPerThousand(Settings.MIN_REEL_LIKES_PER_1000.get())
                 .commentsPerThousand(Settings.MIN_REEL_COMMENTS_PER_1000.get())
                 .shortest(Settings.MIN_REEL_SECONDS.get())
@@ -576,6 +780,16 @@ public final class LowViewReels {
 
     /** A post's comment count, which the patch fills in. Null as built, and for a post with none. */
     public static Integer commentCount(Object media) {
+        return null;
+    }
+
+    /** How many times a post was shared, which the patch fills in. Null as built, and for a post that doesn't say. */
+    public static Integer shareCount(Object media) {
+        return null;
+    }
+
+    /** How many times a post was saved, which the patch fills in. Null as built, and for a post that doesn't say. */
+    public static Integer saveCount(Object media) {
         return null;
     }
 

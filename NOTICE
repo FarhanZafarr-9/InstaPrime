@@ -15,8 +15,9 @@ forked ReVanced. Its fix for re-signed builds and its Open links in external
 browser patch are rewritten from Andrew Liang's patches, by way of
 Hushfacebook. A few settings screen helpers (the way back to the page Restart
 now was tapped on and Report a problem) come from HushPinterest,
-the Pinterest member of the family, which is built on Hushfeed as well. The
-notices below are reproduced from those projects. Morphe requires its text to
+the Pinterest member of the family, which is built on Hushfeed as well. Its
+GmsCore support patch comes from HushPinterest too, which forked it from
+Morphe's. The notices below are reproduced from those projects. Morphe requires its text to
 be carried in derivative works and shown to the person using the software, so
 it is also reachable in the app itself: long-press Instagram's launcher icon,
 open HushGram settings, then Licenses.
@@ -45,6 +46,16 @@ Font placement hints were adjusted here. Privacy descriptions and notification c
 The Simplified Chinese table is converted from it with OpenCC.
 https://github.com/SysAdminDoc/HushGram/pull/313
 https://github.com/JhouHank/HushGram
+
+Arabic translation
+------------------
+
+hamedhani1998 contributed the Arabic translation in PR #817.
+The table was imported from commit
+1503f20f58f59b1efc2a36609227be19a8441abd, under GPL-3.0-only.
+Rows for strings added after that pull request are maintained here.
+https://github.com/SysAdminDoc/HushGram/pull/817
+https://github.com/hamedhani1998/HushGram
 
 Thai translation
 ----------------

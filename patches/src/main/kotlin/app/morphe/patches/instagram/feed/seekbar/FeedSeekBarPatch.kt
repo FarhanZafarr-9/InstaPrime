@@ -32,6 +32,7 @@ import app.morphe.patches.instagram.misc.extension.patchLog
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -61,6 +62,7 @@ private const val STRING = "Ljava/lang/String;"
 private const val VIEW = "Landroid/view/View;"
 private const val MOTION_EVENT = "Landroid/view/MotionEvent;"
 private const val MAP = "Ljava/util/Map;"
+private const val INTEGER = "Ljava/lang/Integer;"
 internal const val FEED_MEDIA = "Lcom/instagram/feed/media/Media;"
 internal const val SPRITESHEET_INFO = "Lcom/instagram/api/schemas/SpritesheetInfo;"
 
@@ -117,7 +119,9 @@ val feedSeekBarPatch = bytecodePatch(
         "while the middle still likes the post, and the arrows it flashes can be turned off. Two more choose a " +
         "shape for every seek bar, story progress segments " +
         "and videos in chats included, and show a preview above your finger while you drag one. Feed videos can " +
-        "also get a shape of their own, and the time over the bar, which a tap flips to the time left.",
+        "also get a shape of their own, and the time over the bar, which a tap flips to the time left. The time " +
+        "can sit in the video's top corner instead, under Instagram's countdown. Photo posts that play a song " +
+        "can be left without a bar.",
 ) {
     category("Playback")
     dependsOn(settingsPatch, instagramExtensionPatch, stopTabSwipingPatch)
@@ -319,7 +323,13 @@ internal fun BytecodePatchContext.findFeedSeek(): FeedSeekSites {
  * [scrubber] is the chain of calls reading the strip kept with the post's picture sizes, or null
  * when this build's can't be told.
  */
-internal class SeekSheetSites(val media: FieldReference, val getter: Method, val builder: Method, val scrubber: List<String>?)
+internal class SeekSheetSites(
+    val media: FieldReference,
+    val getter: Method,
+    val builder: Method,
+    val scrubber: List<String>?,
+    val mediaType: Method? = null,
+)
 
 /**
  * Finds what the preview needs to read a video's picture strip (#567), before anything changes:
@@ -363,7 +373,21 @@ internal fun BytecodePatchContext.findFeedSeekSheet(found: FeedSeekSites): SeekS
         reader.methods.singleOrNull { it.name == name && AccessFlags.STATIC.isSet(it.accessFlags) && it.shape() == shape }
             ?: refuse("$FEED_SEEK_READER has no static $name$shape")
     }
-    return SeekSheetSites(media, getter, builder, findScrubberSheet())
+    return SeekSheetSites(media, getter, builder, findScrubberSheet(), findMediaType())
+}
+
+/**
+ * Media's public getter of its media_type, which tells a photo's song from a video for No seek bar on photos
+ * with music (#912), or null after the log says why. Only that switch reads it, so a build where it can't be
+ * told goes in keeping the bar on every post.
+ */
+private fun BytecodePatchContext.findMediaType(): Method? = try {
+    pandoGetter(PATCH, FEED_MEDIA, "media_type", INTEGER).also {
+        if (!AccessFlags.PUBLIC.isSet(it.accessFlags)) throw PatchException("$PATCH: $FEED_MEDIA->${it.name} isn't public")
+    }
+} catch (unknown: PatchException) {
+    patchLog.warning("${unknown.message}. $PATCH goes in with a bar on photos with music too.")
+    null
 }
 
 /** The calls from a post to the strip kept with its picture sizes, each on the one before's answer, or null after the log says why. */
@@ -383,7 +407,12 @@ private fun BytecodePatchContext.findScrubberSheet(): List<String>? = try {
 }
 
 /** The extension's stubs the picture strip takes, by name and shape. */
-private val SHEET_STUBS = listOf("media" to "($OBJECT)$OBJECT", "sheet" to "($OBJECT)$MAP", "scrubberSheet" to "($OBJECT)$MAP")
+private val SHEET_STUBS = listOf(
+    "media" to "($OBJECT)$OBJECT",
+    "sheet" to "($OBJECT)$MAP",
+    "scrubberSheet" to "($OBJECT)$MAP",
+    "mediaType" to "($OBJECT)I",
+)
 
 /** Fills the stubs that read a video's picture strip. Each stub's own registers are its parameters, so the code uses those. */
 internal fun BytecodePatchContext.hookFeedSeekSheet(found: FeedSeekSites, sites: SeekSheetSites) {
@@ -419,6 +448,23 @@ internal fun BytecodePatchContext.hookFeedSeekSheet(found: FeedSeekSites, sites:
             return-object p0
         """,
     )
+    sites.mediaType?.let { type ->
+        stub("mediaType").addInstructionsWithLabels(
+            0,
+            """
+                check-cast p0, $FEED_MEDIA
+                invoke-virtual { p0 }, $FEED_MEDIA->${type.name}()$INTEGER
+                move-result-object p0
+                if-nez p0, :boxed
+                const/4 p0, 0x0
+                return p0
+                :boxed
+                invoke-virtual { p0 }, $INTEGER->intValue()I
+                move-result p0
+                return p0
+            """,
+        )
+    }
     val scrubber = sites.scrubber ?: return
     stub("scrubberSheet").addInstructionsWithLabels(
         0,
@@ -521,7 +567,7 @@ private fun ClassDef.requirePublicField(field: FieldReference) {
 
 private fun Method.shape(): String = "(${parameterTypes.joinToString("")})$returnType"
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.method(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference
 

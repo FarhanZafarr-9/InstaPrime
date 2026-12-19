@@ -11,7 +11,11 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcel;
@@ -31,7 +35,10 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowLooper;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import app.hushgram.extension.instagram.settings.Settings;
@@ -56,6 +63,9 @@ public class HeldMessageBlurTest {
     private static final int TAG_ID = 0x7f000013;
     private static final int LIST_ID = 0x7f000014;
     private static final int COMPOSE_ID = 0x7f000015;
+    private static final int REACTIONS_ID = 0x7f000016;
+    private static final int MENU_ITEM_ID = 0x7f000017;
+    private static final int COMPOSER_ID = 0x7f000018;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
 
     @Rule public final SettingsContextRule settings = new SettingsContextRule();
@@ -143,6 +153,7 @@ public class HeldMessageBlurTest {
     @After
     public void restore() {
         HeldMessageBlur.forget();
+        HeldMessageBlur.windowsForTests = null;
         GlassChat.idsForTests = null;
         resetAll();
     }
@@ -183,16 +194,38 @@ public class HeldMessageBlurTest {
         return HeldMessageBlur.blurredForTests(view);
     }
 
+    /** Whether [row] is hidden in the chat and drawn sharp from the actions' frame instead. */
+    private boolean lifted(View row) {
+        return frame.getBackground() instanceof HeldMessageBlur.Lift
+                && ((HeldMessageBlur.Lift) frame.getBackground()).row.get() == row
+                && row.getTransitionAlpha() == 0f;
+    }
+
+    /** What the actions' frame draws, its background included, as a picture of the frame. */
+    private Bitmap frameDrawn() {
+        Bitmap picture = Bitmap.createBitmap(frame.getWidth(), frame.getHeight(), Bitmap.Config.ARGB_8888);
+        frame.draw(new Canvas(picture));
+        return picture;
+    }
+
+    /** The colour the frame draws at the middle of [rect], given in screen pixels. */
+    private int drawnAt(Bitmap picture, Rect rect) {
+        int[] at = new int[2];
+        frame.getLocationOnScreen(at);
+        return picture.getPixel(rect.centerX() - at[0], rect.centerY() - at[1]);
+    }
+
     @Test
     public void theSwitchStartsOff() {
         assertEquals(Boolean.FALSE, Settings.HELD_MESSAGE_BLUR.defaultValue);
         hold(rows[1]);
         HeldMessageBlur.check(activity);
         assertFalse(blurred(background));
-        assertFalse(blurred(rows[0]));
+        assertFalse(blurred(content));
+        assertNull(frame.getBackground());
     }
 
-    /** Everything else in the chat blurs, and the held row, the list holding it and the actions' frame stay sharp. */
+    /** Everything else in the chat blurs, and the held row and the actions' frame stay sharp. */
     @Test
     @Config(sdk = 37)
     public void holdingAMessageBlursTheRestOfTheChat() {
@@ -200,20 +233,158 @@ public class HeldMessageBlurTest {
         hold(rows[1]);
         HeldMessageBlur.step(activity, 1_000L);
 
-        for (View each : new View[] {background, header, composer, rows[0], rows[2]}) assertTrue(blurred(each));
-        for (View each : new View[] {rows[1], list, content, frame, actions}) assertFalse(blurred(each));
-        assertEquals("it starts clear and fades in", 0f, HeldMessageBlur.strengthForTests(rows[0]), 0f);
+        for (View each : new View[] {background, header, content}) assertTrue(blurred(each));
+        for (View each : new View[] {frame, actions}) assertFalse(blurred(each));
+        assertTrue("the held row is drawn sharp over the blur", lifted(rows[1]));
+        assertEquals("it starts clear and fades in", 0f, HeldMessageBlur.strengthForTests(content), 0f);
 
         HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS / 2);
-        float half = HeldMessageBlur.strengthForTests(rows[0]);
+        float half = HeldMessageBlur.strengthForTests(content);
         assertTrue("part way in: " + half, half > 0.5f && half < 1f);
         assertEquals(half, HeldMessageBlur.strengthForTests(header), 0f);
 
         HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
         assertEquals(1f, HeldMessageBlur.strengthForTests(background), 0f);
-        assertEquals(1f, HeldMessageBlur.strengthForTests(rows[2]), 0f);
-        assertNotNull(HeldMessageBlur.effect(rows[2], 1f));
-        assertNull("no effect at all once faded out", HeldMessageBlur.effect(rows[2], 0f));
+        assertEquals(1f, HeldMessageBlur.strengthForTests(content), 0f);
+        assertNotNull(HeldMessageBlur.effect(content, 1f));
+        assertNull("no effect at all once faded out", HeldMessageBlur.effect(content, 0f));
+    }
+
+    /**
+     * #684's screenshot: each row blurred on its own, so the chat broke into blocks with hard seams at the rows'
+     * edges. The blur goes on the views holding the whole chat, and no row or list has an effect of its own.
+     */
+    @Test
+    @Config(sdk = 37)
+    public void theChatBlursAsOneWithNoSeamsBetweenRows() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        hold(rows[1]);
+        HeldMessageBlur.step(activity, 1_000L);
+        HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
+
+        for (View each : new View[] {rows[0], rows[1], rows[2], list, composer}) {
+            assertFalse("no effect of its own on " + each, blurred(each));
+        }
+        assertEquals("one blur over the rows, the list and the message bar", 1f,
+                HeldMessageBlur.strengthForTests(content), 0f);
+    }
+
+    /**
+     * Instagram's chat frame doesn't clip what's in it, and a blur reaches past its view's edges, so on the S22 the
+     * list's blur ran up over the top bar and stopped there in a hard line. Each part that blurs is clipped to its
+     * own edges while it does, following its size; a part Instagram clips itself keeps its clip, and the clips come
+     * off with the blur.
+     */
+    @Test
+    @Config(sdk = 37)
+    public void eachBlurredPartKeepsItsBlurInsideItsOwnEdges() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        Rect own = new Rect(0, 0, 10, 10);
+        header.setClipBounds(own);
+        hold(rows[1]);
+        HeldMessageBlur.step(activity, 1_000L);
+        HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
+
+        for (View each : new View[] {background, content}) {
+            assertEquals(new Rect(0, 0, each.getWidth(), each.getHeight()), each.getClipBounds());
+        }
+        assertEquals("Instagram's own clip stands", own, header.getClipBounds());
+        assertNull("the actions' frame isn't clipped", frame.getClipBounds());
+
+        content.layout(content.getLeft(), content.getTop(), content.getRight(), content.getBottom() + 40);
+        HeldMessageBlur.step(activity, 2_000L);
+        assertEquals("the clip follows the part's size", new Rect(0, 0, content.getWidth(), content.getHeight()),
+                content.getClipBounds());
+
+        Settings.HELD_MESSAGE_BLUR.save(false);
+        HeldMessageBlur.check(activity);
+        assertNull(background.getClipBounds());
+        assertNull(content.getClipBounds());
+        assertEquals(own, header.getClipBounds());
+    }
+
+    /**
+     * A message's time sits past its row's edge, off the screen, until you swipe. Instagram's list doesn't clip its
+     * rows, so on the S25 a shrunk held row drew the start of the time at the screen's edge. The held row is cut at
+     * its own edges.
+     */
+    @Test
+    @Config(sdk = 37)
+    public void theHeldRowIsCutAtItsOwnEdges() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        list.setClipChildren(false);
+        FrameLayout message = new FrameLayout(activity);
+        message.setBackgroundColor(Color.RED);
+        View time = new View(activity);
+        time.setBackgroundColor(Color.GREEN);
+        message.addView(time, new FrameLayout.LayoutParams(100, ROW));
+        time.setTranslationX(300);
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(300, ROW);
+        at.topMargin = 400 + 3 * (ROW + 20);
+        list.addView(message, at);
+        layout();
+        hold(message);
+        HeldMessageBlur.step(activity, 1_000L);
+        HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
+
+        Bitmap picture = frameDrawn();
+        Rect shown = HeldMessageBlur.shownRect(message);
+        assertEquals(Color.RED, drawnAt(picture, new Rect(shown.left, shown.top, shown.left + 100, shown.bottom)));
+        assertEquals("the time past the row's edge stays cut off", Color.TRANSPARENT,
+                drawnAt(picture, new Rect(shown.right, shown.top, shown.right + 100, shown.bottom)));
+    }
+
+    /**
+     * The held row's container blurs with the rest, so the row is hidden there and the frame draws it sharp, where
+     * it shows, over the blurred chat and under the reactions; the other rows aren't drawn by the frame.
+     */
+    @Test
+    @Config(sdk = 37)
+    public void theHeldRowIsDrawnSharpWhereItShows() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        rows[0].setBackgroundColor(Color.BLUE);
+        rows[1].setBackgroundColor(Color.RED);
+        rows[2].setBackgroundColor(Color.GREEN);
+        hold(rows[1]);
+        HeldMessageBlur.step(activity, 1_000L);
+        HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
+
+        Bitmap picture = frameDrawn();
+        assertEquals(Color.RED, drawnAt(picture, HeldMessageBlur.shownRect(rows[1])));
+        assertEquals(Color.TRANSPARENT, drawnAt(picture, HeldMessageBlur.shownRect(rows[0])));
+        assertEquals(Color.TRANSPARENT, drawnAt(picture, HeldMessageBlur.shownRect(rows[2])));
+        assertEquals("hidden in the chat", 0f, rows[1].getTransitionAlpha(), 0f);
+        assertEquals(1f, rows[0].getTransitionAlpha(), 0f);
+    }
+
+    /** Drawing the held row throws: it's reported, and the next look takes everything off rather than trying again. */
+    @Test
+    @Config(sdk = 37)
+    public void aHeldRowThatThrowsWhileDrawnLeavesTheChatAsItWas() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        View broken = new View(activity) {
+            @Override
+            public void draw(Canvas canvas) {
+                throw new IllegalStateException("can't draw");
+            }
+        };
+        FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) rows[1].getLayoutParams();
+        list.removeView(rows[1]);
+        list.addView(broken, new FrameLayout.LayoutParams(at));
+        layout();
+        hold(broken);
+        HeldMessageBlur.step(activity, 1_000L);
+        assertTrue(lifted(broken));
+
+        frameDrawn();
+        HeldMessageBlur.step(activity, 1_016L);
+        assertFalse(blurred(content));
+        assertNull("the frame's own background is back", frame.getBackground());
+        assertEquals("the row shows again", 1f, broken.getTransitionAlpha(), 0f);
+        assertTrue(HookStatus.report().toString(), HookStatus.report().toString().contains(HeldMessageBlur.HOOK));
+
+        HeldMessageBlur.step(activity, 2_000L);
+        assertFalse("not tried again for the same hold", blurred(content));
     }
 
     /** Let go: the blur fades out, then every effect comes off, and holding again, even in the same view, blurs again. */
@@ -224,21 +395,24 @@ public class HeldMessageBlurTest {
         hold(rows[1]);
         HeldMessageBlur.step(activity, 1_000L);
         HeldMessageBlur.step(activity, 2_000L);
-        assertEquals(1f, HeldMessageBlur.strengthForTests(rows[0]), 0f);
+        assertEquals(1f, HeldMessageBlur.strengthForTests(content), 0f);
 
         actions.setVisibility(View.GONE);
         HeldMessageBlur.step(activity, 3_000L);
-        assertEquals("the fade out starts from where it was", 1f, HeldMessageBlur.strengthForTests(rows[0]), 0f);
+        assertEquals("the fade out starts from where it was", 1f, HeldMessageBlur.strengthForTests(content), 0f);
         HeldMessageBlur.step(activity, 3_000L + HeldMessageBlur.FADE_MS / 2);
-        float half = HeldMessageBlur.strengthForTests(rows[0]);
+        float half = HeldMessageBlur.strengthForTests(content);
         assertTrue("part way out: " + half, half > 0f && half < 0.5f);
+        assertTrue("still drawn sharp while the blur fades", lifted(rows[1]));
         HeldMessageBlur.step(activity, 3_000L + HeldMessageBlur.FADE_MS);
-        for (View each : new View[] {background, header, composer, rows[0], rows[2]}) assertFalse(blurred(each));
+        for (View each : new View[] {background, header, content}) assertFalse(blurred(each));
+        assertNull("the frame's own background is back", frame.getBackground());
+        assertEquals("the row shows again", 1f, rows[1].getTransitionAlpha(), 0f);
 
         actions.setVisibility(View.VISIBLE);
         HeldMessageBlur.step(activity, 4_000L);
-        assertTrue(blurred(rows[0]));
-        assertFalse(blurred(rows[1]));
+        assertTrue(blurred(content));
+        assertTrue(lifted(rows[1]));
     }
 
     /** Another message held while the chat is blurred: its row comes out of the blur and the last one goes in. */
@@ -249,13 +423,13 @@ public class HeldMessageBlurTest {
         hold(rows[1]);
         HeldMessageBlur.step(activity, 1_000L);
         HeldMessageBlur.step(activity, 2_000L);
-        assertTrue(blurred(rows[0]));
+        assertTrue(lifted(rows[1]));
 
         hold(rows[0]);
         HeldMessageBlur.step(activity, 2_016L);
-        assertFalse(blurred(rows[0]));
-        assertTrue(blurred(rows[1]));
-        assertEquals("no flash to clear and back", 1f, HeldMessageBlur.strengthForTests(rows[1]), 0f);
+        assertTrue(lifted(rows[0]));
+        assertEquals("the last one shows in the chat again", 1f, rows[1].getTransitionAlpha(), 0f);
+        assertEquals("no flash to clear and back", 1f, HeldMessageBlur.strengthForTests(content), 0f);
     }
 
     /** No row under the Rect, or no Rect at all: nothing blurs, rather than blurring the held message too. */
@@ -266,11 +440,13 @@ public class HeldMessageBlurTest {
         holdAt(new Rect(0, 5, WIDE, 60));
         HeldMessageBlur.step(activity, 1_000L);
         assertFalse(blurred(background));
-        assertFalse(blurred(rows[0]));
+        assertFalse(blurred(content));
+        assertNull(frame.getBackground());
 
         holdAt(new Rect());
         HeldMessageBlur.step(activity, 2_000L);
         assertFalse(blurred(header));
+        assertNull(frame.getBackground());
     }
 
     @Test
@@ -372,12 +548,147 @@ public class HeldMessageBlurTest {
         Settings.HELD_MESSAGE_BLUR.save(true);
         hold(rows[1]);
         HeldMessageBlur.check(activity);
-        assertTrue(blurred(rows[0]));
+        assertTrue(blurred(content));
+        assertTrue(lifted(rows[1]));
 
         Settings.HELD_MESSAGE_BLUR.save(false);
         HeldMessageBlur.check(activity);
-        assertFalse(blurred(rows[0]));
+        assertFalse(blurred(content));
         assertFalse(blurred(background));
+        assertNull(frame.getBackground());
+        assertEquals(1f, rows[1].getTransitionAlpha(), 0f);
+    }
+
+    /** Nothing over the held message: it stays where it is. */
+    @Test
+    public void aMessageNothingCoversStaysPut() {
+        Rect bubble = new Rect(100, 200, 400, 300);
+        List<Rect> covers = Arrays.asList(new Rect(0, 320, 720, 420), new Rect(0, 450, 400, 900));
+        float[] move = HeldMessageBlur.place(bubble, 100, 1500, covers, 8);
+        assertEquals(0f, move[0], 0f);
+        assertEquals(1f, move[1], 0f);
+    }
+
+    /** The menu over the held message (#828): it goes to the nearest stretch of the chat with room, at full size. */
+    @Test
+    public void aCoveredMessageGoesToTheNearestStretchWithRoom() {
+        Rect bubble = new Rect(100, 1100, 400, 1210);
+        Rect reactions = new Rect(30, 300, 700, 500);
+        Rect menu = new Rect(100, 520, 560, 1380);
+        // Above the reactions: 108 to 292, below the menu: 1388 to 1592. Below is nearer.
+        float[] move = HeldMessageBlur.place(bubble, 100, 1600, Arrays.asList(reactions, menu), 8);
+        assertEquals(1388f - 1100f, move[0], 0f);
+        assertEquals(1f, move[1], 0f);
+
+        // A menu reaching nearly the bottom leaves only the stretch above the reactions tall enough.
+        Rect low = new Rect(100, 520, 560, 1500);
+        move = HeldMessageBlur.place(bubble, 100, 1600, Arrays.asList(reactions, low), 8);
+        assertEquals(292f - 110f - 1100f, move[0], 0f);
+        assertEquals(1f, move[1], 0f);
+    }
+
+    /**
+     * The layout in #684's screenshot: a short sent message held low, the reactions across the top and a tall menu
+     * starting right under them on the message's side, covering it. It comes out below the menu at full size, clear
+     * of the reactions, the menu and the message bar.
+     */
+    @Test
+    public void theMessageHiddenUnderATallMenuComesOutBelowIt() {
+        Rect row = new Rect(0, 1120, 1080, 1200);
+        Rect reactions = new Rect(46, 113, 1034, 271);
+        Rect menu = new Rect(590, 287, 1058, 1470);
+        Rect composer = new Rect(0, 1600, 1080, 1740);
+        List<Rect> covers = Arrays.asList(reactions, menu, composer);
+        float[] move = HeldMessageBlur.place(row, 0, 1600, covers, 8);
+        assertEquals(1f, move[1], 0f);
+        Rect after = new Rect(row);
+        after.offset(0, Math.round(move[0]));
+        for (Rect cover : covers) assertFalse(cover + " still over " + after, Rect.intersects(after, cover));
+        assertEquals("just below the menu, the nearer free stretch", 1478, after.top);
+        assertTrue("still in the chat: " + after, after.bottom <= 1600);
+    }
+
+    /** A cover beside the message, not over it, takes no room from it. */
+    @Test
+    public void aCoverBesideTheMessageLeavesItsRoom() {
+        Rect bubble = new Rect(600, 1000, 700, 1100);
+        Rect menu = new Rect(100, 520, 560, 1380);
+        Rect reactions = new Rect(30, 950, 700, 1050);
+        float[] move = HeldMessageBlur.place(bubble, 100, 1500, Arrays.asList(menu, reactions), 8);
+        // Only the reactions stand in its way: just below them is nearest.
+        assertEquals(1058f - 1000f, move[0], 0f);
+        assertEquals(1f, move[1], 0f);
+    }
+
+    /** No stretch tall enough: it shrinks into the middle of the tallest, never below the smallest scale. */
+    @Test
+    public void aTallMessageShrinksIntoTheTallestStretch() {
+        Rect bubble = new Rect(100, 600, 600, 1400);
+        Rect reactions = new Rect(30, 300, 700, 500);
+        Rect menu = new Rect(100, 520, 560, 1380);
+        float[] move = HeldMessageBlur.place(bubble, 100, 1500, Arrays.asList(reactions, menu), 8);
+        // The tallest stretch is above the reactions, 108 to 292: 184 of the message's 800, under the smallest scale.
+        assertEquals(HeldMessageBlur.SMALLEST, move[1], 0f);
+        assertEquals(200f - 1000f, move[0], 0f);
+
+        float[] none = HeldMessageBlur.place(bubble, 100, 1500,
+                Collections.singletonList(new Rect(0, 0, 720, 1600)), 8);
+        assertEquals("no room anywhere: it stays", 0f, none[0], 0f);
+        assertEquals(1f, none[1], 0f);
+    }
+
+    /** Held low in the chat, under the menu: it slides clear as the blur fades in, and back as it fades out. */
+    @Test
+    @Config(sdk = 37)
+    public void aMessageUnderTheMenuSlidesIntoViewAndBack() {
+        Settings.HELD_MESSAGE_BLUR.save(true);
+        Map<String, Integer> ids = new HashMap<>(GlassChat.idsForTests);
+        ids.put(HeldMessageBlur.REACTIONS, REACTIONS_ID);
+        ids.put(HeldMessageBlur.MENU_ITEM, MENU_ITEM_ID);
+        ids.put(HeldMessageBlur.COMPOSER, COMPOSER_ID);
+        GlassChat.idsForTests = ids;
+        composer.setId(COMPOSER_ID);
+        FrameLayout menu = new FrameLayout(activity);
+        View item = new View(activity);
+        item.setId(MENU_ITEM_ID);
+        menu.addView(item, new FrameLayout.LayoutParams(MATCH, 100));
+        FrameLayout.LayoutParams menuAt = new FrameLayout.LayoutParams(400, 600);
+        menuAt.topMargin = 640;
+        root.addView(menu, menuAt);
+        HeldMessageBlur.windowsForTests = Arrays.asList(activity.getWindow().getDecorView(), menu);
+        rows[2].setBackgroundColor(Color.RED);
+        hold(rows[2]);
+        View reactions = new View(activity);
+        reactions.setId(REACTIONS_ID);
+        FrameLayout.LayoutParams reactionsAt = new FrameLayout.LayoutParams(MATCH, 100);
+        reactionsAt.topMargin = 520;
+        actions.addView(reactions, reactionsAt);
+        layout();
+        Rect before = HeldMessageBlur.shownRect(rows[2]);
+
+        HeldMessageBlur.step(activity, 1_000L);
+        HeldMessageBlur.step(activity, 1_000L + HeldMessageBlur.FADE_MS);
+        Rect after = HeldMessageBlur.shownRect(rows[2]);
+        assertEquals("the same size", before.height(), after.height());
+        assertTrue("moved: " + after, after.top != before.top);
+        for (View cover : new View[] {reactions, menu, composer}) {
+            assertFalse(cover + " no longer over it: " + after, Rect.intersects(after, HeldMessageBlur.shownRect(cover)));
+        }
+        assertEquals(1f, rows[2].getTranslationZ(), 0f);
+        assertEquals("the others stay", 0f, rows[1].getTranslationY(), 0f);
+        Bitmap picture = frameDrawn();
+        assertEquals("drawn sharp where it moved to", Color.RED, drawnAt(picture, after));
+        assertEquals("and no longer where it was", Color.TRANSPARENT, drawnAt(picture, before));
+
+        actions.setVisibility(View.GONE);
+        HeldMessageBlur.step(activity, 2_000L);
+        HeldMessageBlur.step(activity, 2_000L + HeldMessageBlur.FADE_MS / 2);
+        float half = rows[2].getTranslationY();
+        assertTrue("part way back: " + half, half != 0f && Math.abs(half) < Math.abs(after.top - before.top));
+        HeldMessageBlur.step(activity, 2_000L + HeldMessageBlur.FADE_MS);
+        assertEquals(0f, rows[2].getTranslationY(), 0f);
+        assertEquals(0f, rows[2].getTranslationZ(), 0f);
+        assertEquals(1f, rows[2].getScaleY(), 0f);
     }
 
     /** Before Android 12 there's no blur to give, so nothing is touched. */
@@ -388,7 +699,8 @@ public class HeldMessageBlurTest {
         Settings.HELD_MESSAGE_BLUR.save(true);
         hold(rows[1]);
         HeldMessageBlur.check(activity);
-        assertFalse(blurred(rows[0]));
+        assertFalse(blurred(content));
         assertFalse(blurred(background));
+        assertNull(frame.getBackground());
     }
 }

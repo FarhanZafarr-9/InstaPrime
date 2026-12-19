@@ -130,6 +130,8 @@ public class ConfigurationBackupTest {
         java.util.Map<String, ?> settings = ConfigurationBackup.eligible();
         assertTrue(settings.containsKey(Settings.FEED_SEEK_TIME.key));
         assertTrue(settings.containsKey(Settings.FEED_SEEK_TIME_LEFT.key));
+        assertTrue(settings.containsKey(Settings.FEED_SEEK_TIME_UNDER_TAGS.key));
+        assertTrue(settings.containsKey(Settings.FEED_SEEK_TIME_TOP.key));
         assertTrue(settings.containsKey(Settings.STORY_SEEK_TIME.key));
         assertTrue(settings.containsKey(Settings.STORY_SEEK_TIME_LEFT.key));
     }
@@ -141,9 +143,14 @@ public class ConfigurationBackupTest {
         original.edit().putString("private-session", "secret-token").commit();
         PatchFamily.inBuildForTests = EnumSet.of(PatchFamily.HIDE_ADS);
         JSONObject values = new JSONObject(new String(ConfigurationBackup.export(), StandardCharsets.UTF_8)).getJSONObject("settings");
-        assertEquals(15, values.length());
+        assertEquals(18, values.length());
+        assertFalse("#930", values.getJSONObject(Settings.SETTINGS_FOLLOW_DARK_MODE.key).getBoolean("value"));
+        assertEquals("#872: the settings page's own name goes in, blank by default", "",
+                values.getJSONObject(Settings.SETTINGS_HEADER_NAME.key).getString("value"));
+        assertFalse("its logo stays on the phone", values.has(Settings.SETTINGS_HEADER_LOGO.key));
         assertFalse(values.getJSONObject(Settings.SETTINGS_LIGHT_LOOK.key).getBoolean("value"));
         assertFalse(values.getJSONObject(Settings.SETTINGS_INSTAGRAM_LOOK.key).getBoolean("value"));
+        assertFalse("#923", values.getJSONObject(Settings.SETTINGS_MATERIAL_SWITCHES.key).getBoolean("value"));
         assertTrue(values.getJSONObject(Settings.CATEGORY_OWN_PAGE.key).getBoolean("value"));
         assertFalse(values.getJSONObject(Settings.DATE_SETTINGS_EXPORT.key).getBoolean("value"));
         assertFalse(values.getJSONObject(Settings.DESCRIPTIONS_BEHIND_INFO.key).getBoolean("value"));

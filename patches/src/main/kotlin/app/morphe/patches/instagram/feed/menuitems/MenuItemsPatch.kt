@@ -31,6 +31,7 @@ import app.morphe.patches.instagram.misc.extension.stringLoadedAt
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -160,7 +161,7 @@ internal fun BytecodePatchContext.findStoryMenuItems(): MenuPart {
         "expected one class named $HELPER_NAME, found " + if (helpers.isEmpty()) "none" else helpers.joinToString { it.type },
     )
     val type = helper.type
-    val statics = helper.methods.filter { AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation != null }
+    val statics = helper.methods.map(Method::readOnly).filter { AccessFlags.STATIC.isSet(it.accessFlags) && it.implementation != null }
     val builders = statics.filter { it.returnType == LABEL_ARRAY && type in it.parameterTypes.map(Any::toString) }
     if (builders.isEmpty()) refuse("$type builds no story menu from its labels")
     builders.firstOrNull { builder -> builder.code().none { it.opcode == Opcode.RETURN_OBJECT } }?.let {
@@ -233,9 +234,44 @@ private fun resultAfter(code: List<Instruction>, at: Int): Int? =
     code.getOrNull(at + 1)?.takeIf { it.opcode == Opcode.MOVE_RESULT_OBJECT }?.let { (it as OneRegisterInstruction).registerA }
 
 /**
+ * The String field of a row the key in register [key] goes into, after [at]: put there by the
+ * builder itself, or (from 457) handed to the row's constructor, which puts it there.
+ */
+private fun BytecodePatchContext.rowKeyField(code: List<Instruction>, at: Int, key: Int): FieldReference? {
+    for (index in at + 1 until code.size) {
+        val instruction = code[index]
+        val reference = (instruction as? ReferenceInstruction)?.reference
+        if (instruction.opcode == Opcode.IPUT_OBJECT && (instruction as TwoRegisterInstruction).registerA == key) {
+            if ((reference as FieldReference).type == STRING) return reference
+        }
+        if (instruction.opcode != Opcode.INVOKE_DIRECT && instruction.opcode != Opcode.INVOKE_DIRECT_RANGE) continue
+        val made = reference as MethodReference
+        if (made.name != "<init>") continue
+        val types = made.parameterTypes.map(Any::toString)
+        val slots = types.indices.map { 1 + types.take(it).sumOf { type -> type.width() } }
+        val arguments = instruction.arguments()
+        val parameter = types.indices.singleOrNull { types[it] == STRING && arguments.getOrNull(slots[it]) == key } ?: continue
+        val constructor = classDefByOrNull(made.definingClass)?.methods?.singleOrNull {
+            it.name == "<init>" && it.parameterTypes.map(Any::toString) == types
+        } ?: return null
+        val registers = constructor.implementation?.registerCount ?: return null
+        val self = registers - 1 - types.sumOf { it.width() }
+        return constructor.code().firstNotNullOfOrNull { store ->
+            val field = (store as? ReferenceInstruction)?.reference as? FieldReference
+            field?.takeIf {
+                store.opcode == Opcode.IPUT_OBJECT && it.type == STRING && it.definingClass == made.definingClass &&
+                    (store as TwoRegisterInstruction).registerA == self + slots[parameter] && store.registerB == self
+            }
+        }
+    }
+    return null
+}
+
+/**
  * The Made with Edits part [method] builds, or null when it builds none: [EDITS_KEY] (loaded, or
- * asked of Redex's string pool) put into a String field of a row, an array of those rows made into
- * a List, and that List handed to one adder that also takes the part's title.
+ * asked of Redex's string pool) put into a String field of a row (by the builder, or from 457 by the
+ * row's constructor), an array of those rows made into a List, and that List handed to one adder
+ * that also takes the part's title.
  */
 private fun BytecodePatchContext.editsRowsIn(method: Method): EditsRows? {
     val code = method.code()
@@ -244,11 +280,7 @@ private fun BytecodePatchContext.editsRowsIn(method: Method): EditsRows? {
         Opcode.CONST_STRING, Opcode.CONST_STRING_JUMBO -> (code[at] as OneRegisterInstruction).registerA
         else -> resultAfter(code, at)
     } ?: return null
-    val store = (at + 1 until code.size).firstOrNull {
-        code[it].opcode == Opcode.IPUT_OBJECT && (code[it] as TwoRegisterInstruction).registerA == key &&
-            ((code[it] as ReferenceInstruction).reference as FieldReference).type == STRING
-    } ?: return null
-    val field = (code[store] as ReferenceInstruction).reference as FieldReference
+    val field = rowKeyField(code, at, key) ?: return null
     val lists = code.indices.mapNotNull { index ->
         val array = code[index]
         if (array.opcode != Opcode.FILLED_NEW_ARRAY && array.opcode != Opcode.FILLED_NEW_ARRAY_RANGE) return@mapNotNull null
@@ -379,12 +411,17 @@ internal fun BytecodePatchContext.findMenuItems(): List<MenuPart> {
  * reel's menu, with the part's title once none is left. HushGram's own Loop this video row reads
  * the same choice through Stop looping. In the default selection with nothing left out, so every
  * menu shows as Instagram builds it until the user picks.
+ *
+ * Its Interested switch (#815, InterestedEverywhere.kt) hands the reel menus' follow tests and the
+ * post menu's Interested flag to the extension, so with it on these menus offer Interested where
+ * Instagram leaves it out. Off to start; when any of them moved, the rest goes in without it.
  */
 @Suppress("unused")
 val menuItemsPatch = bytecodePatch(
     name = "Three-dot menu items",
     description = "Lets you leave Report, Mute and other items out of the menus behind the three dots on posts, reels " +
-        "and stories. Every item shows until you untick it in HushGram settings > Feed.",
+        "and stories. Every item shows until you untick it in HushGram settings > Feed. A switch there also adds " +
+        "Interested to the menus that leave it out, like reels from accounts you follow. It starts off.",
 ) {
     category("Fixes")
     dependsOn(settingsPatch, instagramExtensionPatch)
@@ -392,7 +429,12 @@ val menuItemsPatch = bytecodePatch(
 
     execute {
         requireStatusMethod(MENU_ITEMS_STATUS)
+        requireStatusMethod(INTERESTED_STATUS)
         findMenuItems().forEach { it.write() }
+        findInterestedOrWarn()?.let {
+            offerInterested(it)
+            enableStatus(INTERESTED_STATUS)
+        }
         enableStatus(MENU_ITEMS_STATUS)
     }
 }

@@ -6,22 +6,27 @@ package app.hushgram.extension.instagram.direct;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.ColorMatrix;
 import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
+import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.Matrix;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.inspector.WindowInspector;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -30,6 +35,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -49,15 +55,28 @@ import app.hushgram.extension.shared.diagnostics.HookStatus;
  * Instagram opens the reactions and actions as a screen of their own (MessageActionsFragment) in a frame over the
  * chat, by id {@link #ACTIONS_FRAME}, and the screen's view is {@link #ACTIONS}. The screen's arguments carry its
  * view model, and the view model's one Rect is where the held message's row sits on screen. The row of the list
- * of messages that covers most of that Rect stays sharp. Every other view the chat draws under its root gets a
- * blur and a light dim (a light wash on a light screen) through its render effect: the views beside the path
- * from the root down to the held row, and the other rows. The frame holding the reactions and actions is passed
- * over, so they stay sharp too. Compose chats have no row views: their host gets a region mask that
- * combines the original held-message pixels with the blurred surrounding pixels. The mask contains
- * geometry only, not a snapshot of the conversation. The blur fades in and out over {@link #FADE_MS}.
+ * of messages that covers most of that Rect stays sharp. The chat behind it gets a blur and a light dim (a light
+ * wash on a light screen) through render effects. A render effect blurs only inside its own view, and one on each
+ * row showed every row as its own blurred block with hard seams between them, so the effect goes on as few views
+ * as there are: the root's own children, all but the frame holding the reactions and actions, which stay sharp.
+ * Each is clipped to its own edges meanwhile, since the root doesn't clip them and a blur reaches past them. The
+ * held row sits inside what blurs, so it's hidden there and drawn sharp from that frame's background ({@link Lift}),
+ * where it shows on screen, over the blur and under the reactions and actions, as before.
+ *
+ * <p>Compose chats have no row views: their host gets a region mask that combines the original held-message pixels
+ * with the blurred surrounding pixels. The mask contains geometry only, not a snapshot of the conversation. The blur
+ * fades in and out over {@link FADE_MS}.
+ *
+ * <p>Instagram doesn't move the held message. When it sits low in the chat, the menu of actions (a popup window of
+ * its own, found among the app's windows by its rows' id, {@link #MENU_ITEM}) and the reactions above it
+ * ({@link #REACTIONS}) cover it, so you can't see what you're reacting to (#828). While the blur shows, the held
+ * row slides to the nearest spot in the list where neither covers it, above the reactions or below the menu,
+ * and shrinks when no spot is tall enough ({@link #place}). It slides back with the fade, and its own
+ * translation and scale come back as they were.
  *
  * <p>Off, Android before 12, no Rect or no row under it, paused or anything thrown: nothing blurs, and every
- * render effect written here is taken off again.
+ * render effect and clip written here is taken off again, the held row shows again and the frame gets its own
+ * background back.
  */
 public final class HeldMessageBlur {
     static final String HOOK = "held message blur";
@@ -70,6 +89,15 @@ public final class HeldMessageBlur {
     /** The tag AndroidX keeps a screen on its view by, and the argument holding the screen's view model. */
     static final String FRAGMENT_TAG = "fragment_container_view_tag";
     static final String VIEW_MODEL = "MESSAGE_ACTIONS_VIEW_MODEL_KEY";
+
+    /** The reactions over a held message, in the actions screen's view, and each row of the menu of actions. */
+    static final String REACTIONS = "reactions_container";
+    static final String MENU_ITEM = "context_menu_item";
+    /** The room kept, in dp, between a held message moved into view and what it was moved clear of. */
+    static final float ROOM_DP = 8f;
+    /** The smallest a held message shrinks to when no spot in the chat is tall enough for it. */
+    static final float SMALLEST = 0.3f;
+    static final String COUNT_MOVED = "held messages moved into view";
 
     /** How often the frame is looked for while none is known, so a feed isn't searched every frame. */
     static final long SEARCH_EVERY_MS = GlassChat.SEARCH_EVERY_MS;
@@ -94,11 +122,23 @@ public final class HeldMessageBlur {
     private static RenderEffect composeMask;
     /** The views given a render effect here, and the strength each was last given. */
     private static final Map<View, Float> blurred = Collections.synchronizedMap(new WeakHashMap<>());
+    /** The clip each blurred view was given here, or {@link #THEIRS} for one Instagram clips itself. */
+    private static final Map<View, Rect> clipped = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Rect THEIRS = new Rect();
     /** How far the blur has faded in, 0 to 1, where it was when the fade began, and where it's going. */
     private static float level;
     private static float fadeFrom;
     private static float fadeTo;
     private static long fadeStart;
+    /** Where the held message was on screen when it was held, before any move, or null. */
+    @Nullable private static Rect heldAt;
+    /** The row moved into view, and its own translation, scale, pivot and elevation from before the move. */
+    private static WeakReference<View> moved = new WeakReference<>(null);
+    private static final float[] movedFrom = new float[6];
+    /** The held row drawn sharp from the frame's background while the blur shows, or null. */
+    @Nullable private static Lift lifted;
+    /** The views of the app's windows, for tests, in place of the platform's list. */
+    @Nullable static volatile List<View> windowsForTests;
 
     private HeldMessageBlur() {
     }
@@ -152,25 +192,40 @@ public final class HeldMessageBlur {
             }
         }
         if (blurred.isEmpty()) return;
+        Lift lift = lifted;
+        if (lift != null && lift.failed) {
+            // Drawing the held row threw, and said so: nothing blurs for this hold.
+            View broken = heldFor.get();
+            clear();
+            missed = new WeakReference<>(broken);
+            return;
+        }
         float was = level;
         level = levelAt(now);
         ViewGroup root = known == null ? null : root(known);
         View row = held.get();
         if (fadeTo > 0f && root != null && row != null) {
             List<View> targets = new ArrayList<>();
-            targets(root, known, row, targets);
-            for (View each : targets) {
-                if (!blurred.containsKey(each)) apply(each, level);
+            if (row == composeHeld.get()) {
+                targetsAlongPath(root, known, row, targets);
+                for (View each : targets) {
+                    if (!blurred.containsKey(each)) apply(each, level);
+                }
+                if (!blurred.containsKey(row)) apply(row, level);
+            } else {
+                targets(root, known, targets);
+                for (View each : targets) apply(each, level);
             }
-            if (row == composeHeld.get() && !blurred.containsKey(row)) apply(row, level);
         }
         if (level != was) {
             for (View each : new ArrayList<>(blurred.keySet())) apply(each, level);
         }
+        if (row != null && row != composeHeld.get()) keepInView(activity, actions, row, level);
         if (level == 0f && fadeTo == 0f) {
             clear();
             return;
         }
+        follow();
         if (level != fadeTo) activity.getWindow().getDecorView().postInvalidateOnAnimation();
     }
 
@@ -220,8 +275,12 @@ public final class HeldMessageBlur {
         // Another message held while the last one's blur is on or fading: its row may be blurred, so start over
         // at the strength showing now.
         clearEffects();
-        if (row.getId() == GlassChat.id(activity, GlassChat.COMPOSE_MESSAGES)) {
-            composeClear = clearRegion(row, heldRect(activity, actions));
+        forgetMove();
+        drop();
+        heldAt = heldRect(activity, actions);
+        boolean compose = row.getId() == GlassChat.id(activity, GlassChat.COMPOSE_MESSAGES);
+        if (compose) {
+            composeClear = clearRegion(row, heldAt);
             if (composeClear == null) return;
             composeHeld = new WeakReference<>(row);
             // Geometry only: no chat pixels are captured or stored in this alpha mask.
@@ -241,9 +300,16 @@ public final class HeldMessageBlur {
         ViewGroup root = root(frame);
         if (root == null) return;
         List<View> targets = new ArrayList<>();
-        targets(root, frame, row, targets);
-        for (View each : targets) apply(each, level);
-        if (row == composeHeld.get()) apply(row, level);
+        if (compose) {
+            targetsAlongPath(root, frame, row, targets);
+            for (View each : targets) apply(each, level);
+            apply(row, level);
+        } else {
+            targets(root, frame, targets);
+            if (targets.isEmpty()) return;
+            for (View each : targets) apply(each, level);
+            lift(frame, row);
+        }
         fade(1f, now);
     }
 
@@ -354,10 +420,11 @@ public final class HeldMessageBlur {
     }
 
     /**
-     * Every view [root] draws that the blur goes on: walking down from [root] to [row], each view beside that path
-     * that shows, but never [frame], which holds the reactions and the actions, nor anything on the path itself.
+     * The views the blur goes on: the children of [root] that show, but never [frame], which holds the reactions
+     * and the actions. No more than those, since a render effect blurs only inside its own view: one on each row of
+     * the list blurred every row as a block of its own, with hard seams between them (#684).
      */
-    static void targets(ViewGroup root, View frame, View row, List<View> into) {
+    static void targetsAlongPath(ViewGroup root, View frame, View row, List<View> into) {
         Map<View, Boolean> path = new IdentityHashMap<>();
         Map<View, Boolean> overlay = new IdentityHashMap<>();
         for (View at = frame; at != null && at != root; ) {
@@ -387,19 +454,197 @@ public final class HeldMessageBlur {
         }
     }
 
+    static void targets(ViewGroup root, View frame, List<View> into) {
+        Map<View, Boolean> overlay = new IdentityHashMap<>();
+        for (View at = frame; at != null && at != root; ) {
+            overlay.put(at, Boolean.TRUE);
+            ViewParent parent = at.getParent();
+            at = parent instanceof View ? (View) parent : null;
+        }
+        for (int i = 0, n = root.getChildCount(); i < n; i++) {
+            View child = root.getChildAt(i);
+            if (child != frame && !overlay.containsKey(child) && child.getVisibility() == View.VISIBLE) {
+                into.add(child);
+            }
+        }
+    }
+
+    /** Hides [row] in the chat, which blurs with it, and draws it sharp from [frame]'s background instead. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static void lift(View frame, View row) {
+        Lift lift = new Lift(frame, row);
+        Drawable under = frame.getBackground();
+        frame.setBackground(lift);
+        // Taken in once the frame has let go of it, so it calls back to the lift.
+        if (under != null) lift.setDrawable(under);
+        lifted = lift;
+        row.setTransitionAlpha(0f);
+    }
+
+    /** Keeps the sharp held row up to date, or shows the row itself again once the frame doesn't show. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static void follow() {
+        Lift lift = lifted;
+        if (lift == null) return;
+        if (!lift.frame.isShown()) {
+            drop();
+            return;
+        }
+        lift.follow();
+    }
+
+    /** Shows the held row in the chat again and gives the frame its own background back. */
+    private static void drop() {
+        Lift lift = lifted;
+        lifted = null;
+        if (lift == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        View row = lift.row.get();
+        if (row != null && row.getTransitionAlpha() == 0f) row.setTransitionAlpha(lift.rowAlpha);
+        if (lift.frame.getBackground() != lift) return;
+        Drawable under = lift.getDrawable();
+        lift.setDrawable(null);
+        lift.frame.setBackground(under);
+    }
+
+    /**
+     * The held row, drawn sharp from the background of the frame holding the reactions and actions: over the
+     * blurred chat and under the reactions and actions, where the row shows on screen, moved and shrunk with it,
+     * and cut off where the list of messages ends, as the row is. The frame's own background, if it had one, draws
+     * first. The row itself is hidden meanwhile, by its transition alpha, so its blurred self doesn't show round it.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    static final class Lift extends DrawableWrapper {
+        final View frame;
+        final WeakReference<View> row;
+        /** The row's transition alpha before it was hidden. */
+        final float rowAlpha;
+        /** Set when drawing the row threw, so the next look takes the blur off. */
+        volatile boolean failed;
+        /** Where and how the row was when it was last drawn, to know when it has to be drawn again. */
+        private final float[] last = new float[10];
+        private final float[] now = new float[10];
+        private final int[] at = new int[2];
+        private final int[] origin = new int[2];
+
+        Lift(View frame, View row) {
+            super(null);
+            this.frame = frame;
+            this.row = new WeakReference<>(row);
+            this.rowAlpha = row.getTransitionAlpha();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            super.draw(canvas);
+            if (failed) return;
+            int saved = canvas.save();
+            try {
+                drawRow(canvas);
+            } catch (Throwable failure) {
+                failed = true;
+                HookStatus.threw(FamilyNames.GLASS_CHAT, HOOK, failure);
+            } finally {
+                canvas.restoreToCount(saved);
+            }
+        }
+
+        private void drawRow(Canvas canvas) {
+            View view = row.get();
+            if (view == null || !view.isAttachedToWindow() || view.getVisibility() != View.VISIBLE) return;
+            if (!(view.getParent() instanceof View)) return;
+            float alpha = view.getAlpha();
+            if (alpha <= 0f) return;
+            View parent = (View) view.getParent();
+            parent.getLocationInWindow(at);
+            frame.getLocationInWindow(origin);
+            int left = at[0] - origin[0];
+            int top = at[1] - origin[1];
+            canvas.clipRect(left, top, left + parent.getWidth(), top + parent.getHeight());
+            canvas.translate(left + view.getLeft() - parent.getScrollX(), top + view.getTop() - parent.getScrollY());
+            Matrix matrix = view.getMatrix();
+            if (!matrix.isIdentity()) canvas.concat(matrix);
+            // Cut at the row's own edges: a message's time sits past its row's edge, off the screen, until a swipe,
+            // and Instagram's list doesn't clip its rows, so a shrunk row showed the start of it.
+            canvas.clipRect(0, 0, view.getWidth(), view.getHeight());
+            Rect own = view.getClipBounds();
+            if (own != null) canvas.clipRect(own);
+            // draw() leaves out the row's own alpha and layer, which the list draws it through.
+            if (alpha < 1f || view.getLayerType() != View.LAYER_TYPE_NONE) {
+                canvas.saveLayerAlpha(0f, 0f, view.getWidth(), view.getHeight(), Math.round(alpha * 255f));
+            }
+            view.draw(canvas);
+        }
+
+        /** Draws the row again when it changed, moved or shrank since it was last drawn. */
+        void follow() {
+            View view = row.get();
+            if (view == null) return;
+            view.getLocationInWindow(at);
+            frame.getLocationInWindow(origin);
+            ViewParent parent = view.getParent();
+            View list = parent instanceof View ? (View) parent : view;
+            now[0] = at[0] - origin[0];
+            now[1] = at[1] - origin[1];
+            now[2] = view.getScaleX();
+            now[3] = view.getScaleY();
+            now[4] = view.getWidth();
+            now[5] = view.getHeight();
+            now[6] = view.getAlpha();
+            now[7] = view.getVisibility();
+            now[8] = list.getWidth();
+            now[9] = list.getHeight();
+            if (!view.isDirty() && Arrays.equals(now, last)) return;
+            System.arraycopy(now, 0, last, 0, now.length);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     private static void apply(View view, float strength) {
         Float was = blurred.get(view);
-        if (was != null && was == strength) return;
-        blurred.put(view, strength);
-        RenderEffect blur = effect(view, strength);
-        if (blur != null && view == composeHeld.get() && composeMask != null) {
-            RenderEffect sharp = RenderEffect.createBlendModeEffect(
-                    RenderEffect.createOffsetEffect(0f, 0f), composeMask, BlendMode.DST_IN);
-            RenderEffect outside = RenderEffect.createBlendModeEffect(blur, composeMask, BlendMode.DST_OUT);
-            blur = RenderEffect.createBlendModeEffect(outside, sharp, BlendMode.SRC_OVER);
+        if (was == null || was != strength) {
+            blurred.put(view, strength);
+            RenderEffect blur = effect(view, strength);
+            if (blur != null && view == composeHeld.get() && composeMask != null) {
+                RenderEffect sharp = RenderEffect.createBlendModeEffect(
+                        RenderEffect.createOffsetEffect(0f, 0f), composeMask, BlendMode.DST_IN);
+                RenderEffect outside = RenderEffect.createBlendModeEffect(blur, composeMask, BlendMode.DST_OUT);
+                blur = RenderEffect.createBlendModeEffect(outside, sharp, BlendMode.SRC_OVER);
+            }
+            view.setRenderEffect(blur);
         }
-        view.setRenderEffect(blur);
+        clip(view);
+    }
+
+    /**
+     * Keeps [view]'s blur inside its own edges. Instagram's chat frame doesn't clip what's in it, and a blur reaches
+     * past its view's edges, so the list's blur ran up over the top bar and stopped there in a hard line. The clip
+     * follows the view's size; one Instagram set itself stands, and is left as it is.
+     */
+    private static void clip(View view) {
+        Rect mine = clipped.get(view);
+        if (mine == THEIRS) return;
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (mine == null) {
+            if (view.getClipBounds() != null) {
+                clipped.put(view, THEIRS);
+                return;
+            }
+        } else if (mine.right == width && mine.bottom == height) {
+            return;
+        } else if (!mine.equals(view.getClipBounds())) {
+            clipped.put(view, THEIRS);
+            return;
+        }
+        Rect bounds = new Rect(0, 0, width, height);
+        clipped.put(view, bounds);
+        view.setClipBounds(bounds);
     }
 
     /** The blur and the dim, or the light wash on a light screen, at [strength] of their full look. */
@@ -444,9 +689,169 @@ public final class HeldMessageBlur {
         return fadeFrom + (fadeTo - fadeFrom) * eased;
     }
 
-    /** Takes every render effect written here off at once, and forgets the held message. */
+    /**
+     * Moves the held [row] clear of the reactions, the menu and the message bar while they cover where it was held,
+     * [level] of the way there as the blur fades. Read while [actions] shows, so a menu that opens a frame late
+     * still counts. While it's gone, the last move fades back out with the blur.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    static void keepInView(Activity activity, @Nullable View actions, View row, float level) {
+        Rect bubble = heldAt;
+        if (bubble == null) return;
+        if (actions != null && fadeTo > 0f) {
+            List<Rect> covers = new ArrayList<>();
+            Rect reactions = shownRect(actions.findViewById(GlassChat.id(activity, REACTIONS)));
+            if (reactions != null) covers.add(reactions);
+            Rect menu = menuRect(activity);
+            if (menu != null) covers.add(menu);
+            Rect composer = shownRect(activity.findViewById(GlassChat.id(activity, COMPOSER)));
+            if (composer != null) covers.add(composer);
+            ViewParent parent = row.getParent();
+            Rect area = parent instanceof View ? shownRect((View) parent) : null;
+            if (area == null) return;
+            int room = Math.round(ROOM_DP * row.getResources().getDisplayMetrics().density);
+            float[] to = place(bubble, area.top, area.bottom, covers, room);
+            if ((to[0] != 0f || to[1] != 1f) && (moveTo[0] == 0f && moveTo[1] == 1f)) {
+                HookStatus.counted(FamilyNames.GLASS_CHAT, COUNT_MOVED);
+            }
+            moveTo[0] = to[0];
+            moveTo[1] = to[1];
+        }
+        boolean still = moveTo[0] == 0f && moveTo[1] == 1f;
+        if (moved.get() != row) {
+            if (still) return;
+            putBack();
+            int[] at = new int[2];
+            row.getLocationOnScreen(at);
+            movedFrom[0] = row.getTranslationY();
+            movedFrom[1] = row.getScaleX();
+            movedFrom[2] = row.getScaleY();
+            movedFrom[3] = row.getPivotX();
+            movedFrom[4] = row.getPivotY();
+            movedFrom[5] = row.getTranslationZ();
+            moved = new WeakReference<>(row);
+            row.setPivotX(bubble.exactCenterX() - at[0]);
+            row.setPivotY(bubble.exactCenterY() - at[1]);
+        }
+        float scale = 1f + (moveTo[1] - 1f) * level;
+        row.setTranslationY(movedFrom[0] + moveTo[0] * level);
+        row.setScaleX(movedFrom[1] * scale);
+        row.setScaleY(movedFrom[2] * scale);
+        // Drawn over the rows after it in the list when it slides down onto them.
+        row.setTranslationZ(movedFrom[5] + (level > 0f ? 1f : 0f));
+    }
+
+    /** Where the move of the held message is going: how far down, in pixels, and its scale. */
+    private static final float[] moveTo = {0f, 1f};
+
+    /** The message bar under the chat, which a message moved down into view stays above. */
+    static final String COMPOSER = "message_composer_bar";
+
+    /**
+     * How far to move, and how much to shrink, the held message [bubble], in screen pixels, so none of [covers] sits
+     * over it, keeping inside [top] to [bottom], the chat's list on screen, and [room] clear of each: {0, 1} when
+     * nothing covers it. The nearest stretch tall enough wins. With none tall enough, it shrinks into the middle of
+     * the tallest, never under {@link #SMALLEST}.
+     */
+    static float[] place(Rect bubble, int top, int bottom, List<Rect> covers, int room) {
+        float[] stay = {0f, 1f};
+        if (bubble.isEmpty() || bottom <= top) return stay;
+        boolean covered = false;
+        for (Rect each : covers) {
+            if (Rect.intersects(each, bubble)) {
+                covered = true;
+                break;
+            }
+        }
+        if (!covered) return stay;
+        List<int[]> free = new ArrayList<>();
+        free.add(new int[] {top + room, bottom - room});
+        for (Rect each : covers) {
+            if (each.right <= bubble.left || each.left >= bubble.right) continue;
+            int from = each.top - room;
+            int to = each.bottom + room;
+            List<int[]> next = new ArrayList<>();
+            for (int[] span : free) {
+                if (to <= span[0] || from >= span[1]) {
+                    next.add(span);
+                    continue;
+                }
+                if (from > span[0]) next.add(new int[] {span[0], from});
+                if (to < span[1]) next.add(new int[] {to, span[1]});
+            }
+            free = next;
+        }
+        int height = bubble.height();
+        int nearest = Integer.MAX_VALUE;
+        int[] tallest = null;
+        for (int[] span : free) {
+            int length = span[1] - span[0];
+            if (tallest == null || length > tallest[1] - tallest[0]) tallest = span;
+            if (length < height) continue;
+            int move = Math.max(span[0], Math.min(bubble.top, span[1] - height)) - bubble.top;
+            if (Math.abs(move) < Math.abs(nearest)) nearest = move;
+        }
+        if (nearest != Integer.MAX_VALUE) return new float[] {nearest, 1f};
+        if (tallest == null || tallest[1] <= tallest[0]) return stay;
+        float scale = Math.max(SMALLEST, (tallest[1] - tallest[0]) / (float) height);
+        return new float[] {(tallest[0] + tallest[1]) / 2f - bubble.exactCenterY(), scale};
+    }
+
+    /** Where [view] is on screen while it shows and has a size, or null. */
+    @Nullable
+    static Rect shownRect(@Nullable View view) {
+        if (view == null || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        return new Rect(at[0], at[1], at[0] + view.getWidth(), at[1] + view.getHeight());
+    }
+
+    /**
+     * Where the menu of a held message's actions is on screen, or null: the window of this app's, other than the
+     * activity's own, that holds a menu row and shows.
+     */
+    @Nullable
+    @RequiresApi(Build.VERSION_CODES.Q)
+    static Rect menuRect(Activity activity) {
+        int id = GlassChat.id(activity, MENU_ITEM);
+        if (id == 0) return null;
+        View decor = activity.getWindow().getDecorView();
+        List<View> windows = windowsForTests;
+        if (windows == null) windows = WindowInspector.getGlobalWindowViews();
+        for (View each : windows) {
+            if (each == null || each == decor || each.findViewById(id) == null) continue;
+            Rect found = shownRect(each);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Puts the moved row's own translation, scale, pivot and elevation back. */
+    static void putBack() {
+        View row = moved.get();
+        moved = new WeakReference<>(null);
+        if (row == null) return;
+        row.setTranslationY(movedFrom[0]);
+        row.setScaleX(movedFrom[1]);
+        row.setScaleY(movedFrom[2]);
+        row.setPivotX(movedFrom[3]);
+        row.setPivotY(movedFrom[4]);
+        row.setTranslationZ(movedFrom[5]);
+    }
+
+    /** Puts the moved row back and forgets where it was going. */
+    private static void forgetMove() {
+        putBack();
+        moveTo[0] = 0f;
+        moveTo[1] = 1f;
+    }
+
+    /** Takes every render effect written here off at once, shows the held row again and forgets it. */
     static void clear() {
+        drop();
         clearEffects();
+        forgetMove();
+        heldAt = null;
         missed = new WeakReference<>(null);
         retryAt = retryUntil = 0L;
         heldFor = new WeakReference<>(null);
@@ -466,6 +871,12 @@ public final class HeldMessageBlur {
         composeHeld.clear();
         composeClear = null;
         composeMask = null;
+        for (Map.Entry<View, Rect> each : new ArrayList<>(clipped.entrySet())) {
+            View view = each.getKey();
+            Rect mine = each.getValue();
+            if (view != null && mine != THEIRS && mine.equals(view.getClipBounds())) view.setClipBounds(null);
+        }
+        clipped.clear();
     }
 
     /** Forgets the frame too, as the watched activity goes. */

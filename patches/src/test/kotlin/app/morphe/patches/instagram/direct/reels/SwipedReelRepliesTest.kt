@@ -15,10 +15,12 @@ import app.morphe.patches.instagram.direct.seen.visualCode
 import app.morphe.patches.instagram.misc.extension.jumpTargets
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
@@ -48,6 +50,11 @@ class SwipedReelRepliesTest {
     private val owner = "Lfixture/Collector;"
     private val initCall = "$info-><init>(Lfixture/Sender;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V"
     private val state = "Lfixture/State;"
+    private val source = "Lfixture/Source;"
+    private val sender = "Lfixture/Sender;"
+    private val user = "Lcom/instagram/user/model/User;"
+    private val senderMade = "$sender-><init>(${user}J)V"
+    private val store = "Lfixture/Store;"
     private val final = AccessFlags.PUBLIC.value or AccessFlags.FINAL.value
     private val static = AccessFlags.PUBLIC.value or AccessFlags.STATIC.value or AccessFlags.FINAL.value
 
@@ -57,20 +64,21 @@ class SwipedReelRepliesTest {
             .filter { AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) }
             .map { "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" }
         val wanted = listOf(COLLECTED, REPLY_TO, REPLY_INFO).map { it.substringAfter("->") } +
-            listOf("messageOf(Ljava/lang/Object;)Ljava/lang/String;", "count(Ljava/lang/Object;)I", "item(Ljava/lang/Object;I)Ljava/lang/Object;")
+            listOf("messageOf(Ljava/lang/Object;)Ljava/lang/String;", "count(Ljava/lang/Object;)I", "item(Ljava/lang/Object;I)Ljava/lang/Object;",
+                OWN_MESSAGE.substringAfter("->"), CARRIES_MESSAGE.substringAfter("->"))
         for (hook in wanted) assertTrue("$hook is not in the extension: $declared", hook in declared)
         val notice = ExtensionDex.classDef(CHAT_REELS_NOTICE).methods
             .filter { AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) }
             .map { "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}" }
         val bridges = listOf(NOTICE_PAGE.substringAfter("->"), "timeOf(Ljava/lang/Object;)Ljava/lang/String;", "isMessage(Ljava/lang/Object;)Z",
-            "sourceOf(Ljava/lang/Object;)Ljava/lang/Object;", "adapterOf(Ljava/lang/Object;)Ljava/lang/Object;")
+            "configOf(Ljava/lang/Object;)Ljava/lang/Object;", "adapterOf(Ljava/lang/Object;)Ljava/lang/Object;")
         for (hook in bridges) assertTrue("$hook is not in the extension: $notice", hook in notice)
     }
 
     /**
      * Messages after a reel (#489): the bar's page select hands the controller and its page to the
      * extension right after its hint update, in that call's own form, and the bridges read a message's
-     * time, whether an object is a message, and the controller's source and adapter.
+     * time, whether an object is a message, and the controller's viewer config (#804) and adapter.
      */
     @Test
     fun thePageSelectHandsItsPageToTheNoticeAfterTheHint() {
@@ -102,8 +110,8 @@ class SwipedReelRepliesTest {
         assertEquals(Opcode.RETURN_OBJECT, bridge("timeOf")[2].opcode)
         assertEquals(listOf(Opcode.INSTANCE_OF, Opcode.RETURN), bridge("isMessage").take(2).map { it.opcode })
         assertEquals("Lfixture/Message;", bridge("isMessage")[0].text())
-        assertEquals(listOf(bar, "$bar->source:$VIEWER_SOURCE"), bridge("sourceOf").take(2).map { it.text() })
-        assertEquals(Opcode.RETURN_OBJECT, bridge("sourceOf")[2].opcode)
+        assertEquals(listOf(bar, "$bar->adapter:$adapter", "$adapter->config:$VIEWER_CONFIG"), bridge("configOf").take(3).map { it.text() })
+        assertEquals(Opcode.RETURN_OBJECT, bridge("configOf")[3].opcode)
         assertEquals(listOf(bar, "$bar->adapter:$adapter"), bridge("adapterOf").take(2).map { it.text() })
         assertEquals(Opcode.RETURN_OBJECT, bridge("adapterOf")[2].opcode)
     }
@@ -178,7 +186,7 @@ class SwipedReelRepliesTest {
         assertEquals(listOf("$bar->adapter:$adapter"), found.adapter.map { "$it" })
         assertEquals("$adapter->count()I", "${found.count}")
         assertEquals("$adapter->at(I)$item", "${found.item}")
-        assertEquals("$bar->source:$VIEWER_SOURCE", found.source)
+        assertEquals(listOf("$bar->adapter:$adapter", "$adapter->config:$VIEWER_CONFIG"), found.config)
         assertEquals("$bar->currentItem($bar)$item", found.currentItem)
         assertEquals("the info built", 1, found.built)
         assertEquals("the collector's free locals", listOf(2, 3), listOf(found.wrapper, found.chat))
@@ -201,21 +209,33 @@ class SwipedReelRepliesTest {
         assertEquals("handed the info, the wrapper and the collector", listOf(1, 2, 3), collect[7].arguments())
         assertEquals("then Instagram's", Opcode.GOTO, collect[8].opcode)
 
+        val skipping = collector(skipped = true)
+        val skipFound = context().findReplyBar(skipping)
+        context().giveSwipedReelsTheirReplies(skipping, skipFound)
+        val skipped = skipping.collect.visualCode()
+        assertEquals(COLLECTED, skipped[9].text())
+        assertEquals("the build's own way down hands its info on", listOf(1, 2, 3), skipped[9].arguments())
+        assertEquals("a message with no id still jumps past the hook", setOf(10), skipping.collect.jumpTargets())
+
         val hint = found.hint.visualCode()
-        assertEquals(REPLY_TO, hint[8].text())
-        assertEquals("handed Instagram's info, the source, the adapter and the page", listOf(1, 3, 2, 0), hint[8].arguments())
-        assertEquals(listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT, Opcode.IGET_OBJECT, Opcode.MOVE_FROM16), hint.subList(4, 8).map { it.opcode })
+        assertEquals(REPLY_TO, hint[9].text())
+        assertEquals("handed Instagram's info, the config, the adapter and the page", listOf(1, 3, 2, 0), hint[9].arguments())
+        assertEquals(
+            listOf(Opcode.MOVE_OBJECT_FROM16, Opcode.IGET_OBJECT, Opcode.IGET_OBJECT, Opcode.IGET_OBJECT, Opcode.MOVE_FROM16),
+            hint.subList(4, 9).map { it.opcode },
+        )
         assertEquals("$bar->adapter:$adapter", hint[5].text())
-        assertEquals("$bar->source:$VIEWER_SOURCE", hint[6].text())
-        assertTaken("hint", hint, found.hint, 4)
+        assertEquals("the config read through the adapter", listOf("$bar->adapter:$adapter", "$adapter->config:$VIEWER_CONFIG"), hint.subList(6, 8).map { it.text() })
+        assertEquals("in the config's register", listOf(3, 3, 3, 3), hint.subList(6, 8).flatMap { listOf((it as TwoRegisterInstruction).registerA, it.registerB) })
+        assertTaken("hint", hint, found.hint, 4, 8)
 
         val current = found.current.visualCode()
         assertEquals(Opcode.MOVE_OBJECT_FROM16, current[6].opcode)
         assertEquals("$bar->currentItem($bar)$item", current[7].text())
-        assertEquals("$bar->source:$VIEWER_SOURCE", current[9].text())
-        assertEquals(REPLY_INFO, current[10].text())
-        assertEquals("handed Instagram's info, the source and the reel", listOf(1, 0, 2), current[10].arguments())
-        assertTaken("current", current, found.current, 6)
+        assertEquals(listOf("$bar->adapter:$adapter", "$adapter->config:$VIEWER_CONFIG"), current.subList(9, 11).map { it.text() })
+        assertEquals(REPLY_INFO, current[11].text())
+        assertEquals("handed Instagram's info, the config and the reel", listOf(1, 0, 2), current[11].arguments())
+        assertTaken("current", current, found.current, 6, 8)
 
         val bridges = context.mutableClassDefBy(CHAT_REELS).methods.groupBy { it.name }
         fun bridge(name: String) = bridges.getValue(name).single().visualCode()
@@ -227,9 +247,223 @@ class SwipedReelRepliesTest {
         assertEquals(listOf(Opcode.MOVE_RESULT_OBJECT, Opcode.RETURN_OBJECT), bridge("item").subList(2, 4).map { it.opcode })
     }
 
-    /** The hook sits at [at], takes the answer back into the info's register and casts it before Instagram's test, and the jump lands on it. */
-    private fun assertTaken(what: String, code: List<Instruction>, method: Method, at: Int) {
-        val test = at + 7
+    /**
+     * A reel paged in past the chat's loaded messages has no info anywhere, so its quick reactions did
+     * nothing (#804). The extension's bridge builds one from the message id, first sender and time the
+     * reel carries, the way Instagram's data source builds it, and answers null when any is missing.
+     */
+    @Test
+    fun aReelsOwnMessageIsBuiltLikeInstagramsDataSourceBuildsIt() {
+        val context = context()
+        val collector = collector()
+        val replies = context.findReplyBar(collector)
+        val found = context.findReelMessage(collector, replies)
+        assertEquals("$source->build", found.builder)
+        assertEquals("$item->message:Ljava/lang/String;", "${found.message}")
+        assertEquals("$item->senders:Ljava/util/List;", "${found.senders}")
+        assertEquals("$item->sent:Ljava/lang/Long;", "${found.sent}")
+        assertEquals(sender, found.sender)
+        assertEquals("Ljava/lang/Object;-><init>()V", "${found.senderInit}")
+        assertEquals("$sender->user:$user", "${found.user}")
+        assertEquals("$sender->time:J", "${found.time}")
+
+        context.buildRepliesFromReels(found)
+
+        val bridge = context.mutableClassDefBy(CHAT_REELS).methods.single { it.name == "ownMessage" }
+        val code = bridge.visualCode()
+        assertEquals(listOf(item, "$item->message:Ljava/lang/String;"), code.take(2).map { it.text() })
+        val texts = code.mapNotNull { it.text() }
+        for (wanted in listOf("$item->senders:Ljava/util/List;", "$item->sent:Ljava/lang/Long;", sender, "Ljava/lang/Object;-><init>()V",
+            "$sender->user:$user", "$sender->time:J", info, initCall)) {
+            assertTrue("the bridge uses $wanted: $texts", wanted in texts)
+        }
+        val returns = code.filter { it.opcode == Opcode.RETURN_OBJECT }
+        assertEquals("the info, or null", 2, returns.size)
+        val nulls = code.indices.filter { code[it].opcode == Opcode.CONST_4 && (code[it] as OneRegisterInstruction).registerA == 0 }
+        assertTrue("null when the reel carries nothing", nulls.any { code.getOrNull(it + 1)?.opcode == Opcode.RETURN_OBJECT })
+        assertTrue("static", AccessFlags.STATIC.isSet(bridge.accessFlags))
+
+        assertCarriesMessage(context)
+
+        assertEquals("two builders reading the same way agree", "$source->build", context(builders = listOf("message", "message")).let {
+            it.findReelMessage(collector, it.findReplyBar(collector)).builder
+        })
+    }
+
+    /**
+     * 457 made the reply info's sender final: its data source (0AY1.A1j on 386314341) hands the user
+     * and the time to the sender's own constructor, so the finder found no way to build an info and a
+     * reel past the chat's loaded messages kept Instagram's dead quick reactions (#804). The bridge
+     * makes the sender the same way.
+     */
+    @Test
+    fun aReelsOwnMessageIsBuiltWhenTheSenderTakesItsUserAndTime() {
+        val context = context(finalSender = true)
+        val collector = collector()
+        val replies = context.findReplyBar(collector)
+        val found = context.findReelMessage(collector, replies)
+        assertEquals("$source->build", found.builder)
+        assertEquals("$item->message:Ljava/lang/String;", "${found.message}")
+        assertEquals("$item->senders:Ljava/util/List;", "${found.senders}")
+        assertEquals("$item->sent:Ljava/lang/Long;", "${found.sent}")
+        assertEquals(sender, found.sender)
+        assertEquals(senderMade, "${found.senderInit}")
+        assertEquals(user, found.userType)
+        assertEquals("nothing to set on a final sender", null, found.user)
+        assertEquals("nothing to set on a final sender", null, found.time)
+
+        context.buildRepliesFromReels(found)
+
+        val bridge = context.mutableClassDefBy(CHAT_REELS).methods.single { it.name == "ownMessage" }
+        val code = bridge.visualCode()
+        assertEquals(listOf(item, "$item->message:Ljava/lang/String;"), code.take(2).map { it.text() })
+        val made = code.indexOfFirst { it.opcode == Opcode.NEW_INSTANCE && it.text() == sender }
+        val construct = code[made + 1]
+        assertEquals(senderMade, construct.text())
+        val (senderRegister, userRegister, low, high) = construct.registers()
+        assertEquals("the sender is the one just made", (code[made] as OneRegisterInstruction).registerA, senderRegister)
+        val cast = code.last { it.opcode == Opcode.CHECK_CAST && it.text() == user }
+        assertEquals("the user is the first sender, cast", (cast as OneRegisterInstruction).registerA, userRegister)
+        val time = code.last { it.opcode == Opcode.MOVE_RESULT_WIDE }
+        assertEquals("the time is the reel's", listOf((time as OneRegisterInstruction).registerA, time.registerA + 1), listOf(low, high))
+        assertFalse("nothing is set on the sender", code.any { it.opcode == Opcode.IPUT_OBJECT || it.opcode == Opcode.IPUT_WIDE })
+        assertTrue("the info is built", initCall in code.mapNotNull { it.text() })
+        assertEquals("the info, or null", 2, code.count { it.opcode == Opcode.RETURN_OBJECT })
+        assertCarriesMessage(context)
+    }
+
+    /**
+     * "Stop after the chat's reels" leaves a suggested reel out of a page past the chat's own (#804),
+     * telling the two apart by the chat message a reel item carries: 1 for an item whose message id is
+     * there and not empty, 0 for any other item and any other object, which the instance-of turns away
+     * before the cast.
+     */
+    private fun assertCarriesMessage(context: BytecodePatchContext) {
+        val bridge = context.mutableClassDefBy(CHAT_REELS).methods.single { it.name == "carriesMessage" }
+        assertTrue("static", AccessFlags.STATIC.isSet(bridge.accessFlags))
+        assertEquals("I", bridge.returnType)
+        val code = bridge.visualCode()
+        assertEquals(listOf(Opcode.INSTANCE_OF, Opcode.IF_EQZ, Opcode.CHECK_CAST, Opcode.IGET_OBJECT), code.take(4).map { it.opcode })
+        assertEquals(listOf(item, null, item, "$item->message:Ljava/lang/String;"), code.take(4).map { it.text() })
+        assertTrue("an empty id counts as none", "Ljava/lang/String;->isEmpty()Z" in code.mapNotNull { it.text() })
+        val answers = code.indices.filter { code[it].opcode == Opcode.RETURN }.map { (code[it - 1] as NarrowLiteralInstruction).narrowLiteral }
+        assertEquals("1 for the chat's, 0 for anything else", listOf(1, 0), answers)
+        val none = code.size - 2
+        val skips = code.filter { it.opcode == Opcode.IF_EQZ || it.opcode == Opcode.IF_NEZ }
+        assertEquals("every check skips to the 0", 3, skips.size)
+        for (skip in skips) assertEquals(none, (skip as BuilderOffsetInstruction).target.location.index)
+    }
+
+    @Test
+    fun aReelsOwnMessageItCantReadKeepsInstagramsReplyBar() {
+        val collector = collector()
+        val way = "expected one way to build a $info from a $item's own message, found"
+        val cases = listOf(
+            context(builders = emptyList()) to "$way 0",
+            context(builders = listOf("message", "other")) to "$way 2",
+            context(itemFlags = 0) to "$item->",
+            context(senderFlags = AccessFlags.PUBLIC.value or AccessFlags.FINAL.value) to "$sender->",
+            context(finalSender = true, castsUser = false) to "$way 0",
+            context(finalSender = true, builders = listOf("message", "other")) to "$way 2",
+            context(finalSender = true, senderInitFlags = 0) to "$senderMade, the sender",
+        )
+        for ((context, expected) in cases) {
+            val replies = context.findReplyBar(collector)
+            val refusal = assertThrows(PatchException::class.java) { context.findReelMessage(collector, replies) }
+            assertTrue("${refusal.message} should start with $expected", refusal.message!!.contains(expected))
+            assertEquals("the rest of the patch still goes in", null, context.findReelMessageOrWarn(collector, replies))
+        }
+    }
+
+    /**
+     * A reaction or a reply sent from a chat's reel goes out with the info its reel gets here, and
+     * Instagram's bar sends nothing when that's null (#844). On 456.1 (0URq.A03 on 386215122) a chat's
+     * viewer reaches the info three ways, a play pile's kept list, the store's one entry and the
+     * store's lookup for the reel, all meeting at one null test, while a Blend's viewer, which never
+     * holds a chat's reels, returns the store's lookup straight away. Every chat way asks the extension
+     * where they meet, once, and the Blend's way keeps Instagram's.
+     */
+    @Test
+    fun everyWayAChatReelsReplyGoesOutAsksForItsOwnMessage() {
+        val getter = """
+            invoke-static {p0}, $bar->currentItem($bar)$item
+            move-result-object v6
+            const/4 v2, 0x0
+            if-eqz v6, :none
+            iget-boolean v5, p0, $bar->pile:Z
+            if-nez v5, :chat
+            iget-object v0, p0, $bar->store:$store
+            if-nez v0, :chat
+            :none
+            return-object v2
+            :chat
+            iget-boolean v0, p0, $bar->chat:Z
+            if-nez v0, :direct
+            iget-object v0, p0, $bar->store:$store
+            invoke-virtual {v0, v6}, $store->lookup($item)$info
+            move-result-object v0
+            return-object v0
+            :direct
+            const/4 v3, 0x0
+            if-nez v5, :pile
+            iget-object v1, p0, $bar->store:$store
+            iget v0, v1, $store->count:I
+            if-nez v0, :lookup
+            invoke-virtual {v1, v3}, $store->at(I)$info
+            move-result-object v3
+            goto :join
+            :pile
+            iget-object v0, p0, $bar->kept:Ljava/util/List;
+            invoke-interface {v0, v3}, Ljava/util/List;->get(I)Ljava/lang/Object;
+            move-result-object v3
+            check-cast v3, $info
+            goto :join
+            :lookup
+            invoke-virtual {v1, v6}, $store->lookup($item)$info
+            move-result-object v3
+            :join
+            if-nez v3, :done
+            const-string v0, "$REPLY_INFO_MISSING"
+            return-object v3
+            :done
+            return-object v3
+        """
+        val context = context(getter = getter)
+        val collector = collector()
+        val found = context.findReplyBar(collector)
+        assertEquals("the info tested where the ways meet", 3, found.currentInfo)
+        val stock = found.current.visualCode().map { it.opcode }
+
+        context.giveSwipedReelsTheirReplies(collector, found)
+
+        val code = found.current.visualCode()
+        val asks = code.indices.filter { code[it].text() == REPLY_INFO }
+        assertEquals("asked once, where the ways meet", 1, asks.size)
+        val at = asks.single() - 5
+        val (viewer, reel) = found.currentFree
+        assertEquals("handed Instagram's info, the config and the reel", listOf(3, viewer, reel), code[asks.single()].arguments())
+        assertEquals("$bar->currentItem($bar)$item", code[at + 1].text())
+        assertEquals(listOf("$bar->adapter:$adapter", "$adapter->config:$VIEWER_CONFIG"), code.subList(at + 3, at + 5).map { it.text() })
+        assertEquals("the answer cast", info, code[at + 7].text())
+        val test = code[at + 8]
+        assertEquals("then Instagram's test", Opcode.IF_NEZ, test.opcode)
+        assertEquals(3, (test as OneRegisterInstruction).registerA)
+        val targets = found.current.jumpTargets()
+        assertTrue("every chat way lands on the hook: $targets", at in targets)
+        assertFalse("none jumps past it: $targets", at + 8 in targets)
+
+        val blend = code.indices.first { code[it].opcode == Opcode.RETURN_OBJECT && (code[it] as OneRegisterInstruction).registerA == 0 }
+        assertEquals("the Blend's way returns the store's lookup as it was", "$store->lookup($item)$info", code[blend - 2].text())
+        assertTrue("before the hook", blend < at)
+        assertEquals("nothing else changed", stock, code.subList(0, at).map { it.opcode } + code.subList(at + 8, code.size).map { it.opcode })
+    }
+
+    /**
+     * The hook sits at [at], [added] long, takes the answer back into the info's register and casts it
+     * before Instagram's test, and the jump lands on it.
+     */
+    private fun assertTaken(what: String, code: List<Instruction>, method: Method, at: Int, added: Int) {
+        val test = at + added
         assertEquals("$what: the answer", Opcode.MOVE_RESULT_OBJECT, code[test - 2].opcode)
         assertEquals("$what: into the info's register", 1, (code[test - 2] as OneRegisterInstruction).registerA)
         assertEquals("$what: cast", info, code[test - 1].text())
@@ -243,6 +477,8 @@ class SwipedReelRepliesTest {
     /**
      * On 456 the reel on screen reads the adapter off the controller's viewer state (`LX/0I4a;->A11`,
      * then `LX/08YO;->A0d` on 386214574), so the hint update's hook and the adapter's bridge read both.
+     * The viewer state holds the viewer's config too (457's ClipsViewerAdapter `LX/0BwL;->A0a`), which
+     * the hooks and the config's bridge read through it (#804).
      */
     @Test
     fun anAdapterBehindTheViewerStateIsReadThroughIt() {
@@ -255,14 +491,21 @@ class SwipedReelRepliesTest {
         context.pointOutMessagesAfterReels(collector, found, context.findReplyPage(collector, found))
 
         val hint = found.hint.visualCode()
-        assertEquals(listOf("$bar->state:$state", "$state->adapter:$adapter", "$bar->source:$VIEWER_SOURCE"), hint.subList(5, 8).map { it.text() })
+        assertEquals(listOf("$bar->state:$state", "$state->config:$VIEWER_CONFIG"), found.config)
+        assertEquals(
+            listOf("$bar->state:$state", "$state->adapter:$adapter", "$bar->state:$state", "$state->config:$VIEWER_CONFIG"),
+            hint.subList(5, 9).map { it.text() },
+        )
         val adapterAt = hint[6] as TwoRegisterInstruction
         assertEquals("the state read into the adapter's register", adapterAt.registerA, adapterAt.registerB)
-        assertEquals(REPLY_TO, hint[9].text())
-        assertEquals("handed Instagram's info, the source, the adapter and the page", listOf(1, 3, 2, 0), hint[9].arguments())
+        assertEquals(REPLY_TO, hint[10].text())
+        assertEquals("handed Instagram's info, the config, the adapter and the page", listOf(1, 3, 2, 0), hint[10].arguments())
         val bridge = context.mutableClassDefBy(CHAT_REELS_NOTICE).methods.single { it.name == "adapterOf" }.visualCode()
         assertEquals(listOf(bar, "$bar->state:$state", "$state->adapter:$adapter"), bridge.take(3).map { it.text() })
         assertEquals(Opcode.RETURN_OBJECT, bridge[3].opcode)
+        val config = context.mutableClassDefBy(CHAT_REELS_NOTICE).methods.single { it.name == "configOf" }.visualCode()
+        assertEquals(listOf(bar, "$bar->state:$state", "$state->config:$VIEWER_CONFIG"), config.take(3).map { it.text() })
+        assertEquals(Opcode.RETURN_OBJECT, config[3].opcode)
 
         assertRefused("$state->adapter:$adapter, on the way to the reply bar's adapter, isn't a public instance field the extension can read") {
             context(throughState = true, statePublic = false).findReplyBar(collector())
@@ -281,7 +524,7 @@ class SwipedReelRepliesTest {
             context(page = "Z") to "$hints 0",
             context(apart = true) to "expected $bar to have one static method taking it and answering a $item, its reel on screen, found 0",
             context(adapterSpoiled = true) to "$bar->currentItem doesn't reach its $adapter through fields of $bar",
-            context(sources = 2) to "$bar holds 2 $VIEWER_SOURCE fields, not one",
+            context(viewerConfig = false) to "nothing on $bar's way to its adapter holds the viewer's $VIEWER_CONFIG",
             context(inits = 2) to "$info has 2 constructors, not one",
             context(joined = false) to "$bar->hint has no one place its ways to a $info meet",
         )
@@ -314,7 +557,13 @@ class SwipedReelRepliesTest {
         if (this is RegisterRangeInstruction) List(registerCount) { startRegister + it } else arguments()
 
     /** Shaped like 453's 02YM.A01 where it builds a 0W3G: the info built, then a goto on to Instagram's use of it. */
-    private fun collector(itemType: String = item, jumped: Boolean = false, time: String = "Ljava/lang/String;", thisSpoiled: Boolean = false): ReelCollector {
+    private fun collector(
+        itemType: String = item,
+        jumped: Boolean = false,
+        time: String = "Ljava/lang/String;",
+        thisSpoiled: Boolean = false,
+        skipped: Boolean = false,
+    ): ReelCollector {
         val spoil = if (thisSpoiled) "const/4 p0, 0x0\n" else ""
         val body = spoil + if (jumped) {
             """
@@ -322,7 +571,21 @@ class SwipedReelRepliesTest {
                 move-result-object v0
                 new-instance v1, $info
                 const/4 v2, 0x0
+                invoke-direct {v1, v2, v2, v2, v2}, $initCall
+                :after
+                invoke-static {v1, v0}, Lfixture/Chain;->add(Ljava/lang/Object;Ljava/lang/Object;)V
                 if-eqz v0, :after
+                return-void
+            """
+        } else if (skipped) {
+            // 457's 07Kd.A02: no info and a jump past the build for a message with no id.
+            """
+                invoke-virtual {p1}, $wrapper->reel()$item
+                move-result-object v0
+                const/4 v1, 0x0
+                if-eqz v0, :after
+                new-instance v1, $info
+                const/4 v2, 0x0
                 invoke-direct {v1, v2, v2, v2, v2}, $initCall
                 :after
                 invoke-static {v1, v0}, Lfixture/Chain;->add(Ljava/lang/Object;Ljava/lang/Object;)V
@@ -363,13 +626,16 @@ class SwipedReelRepliesTest {
     /**
      * Shaped like 453's 0T5D: the hint update for a page reads the info one way and jumps to its test
      * from the other, the reply info does the same, and the reel on screen comes from the adapter
-     * field's item at its count. The info's constructor stores its first String as the message.
+     * field's item at its count. The info's constructor stores its first String as the message. The
+     * adapter and the viewer state each hold a public [VIEWER_CONFIG] unless not [viewerConfig]. The
+     * data source builds a reel's info the way 456.1 does, or 457's way with [finalSender], the sender's
+     * own constructor taking the user (cast first unless not [castsUser]) and the time.
      */
     private fun context(
         hints: Int = 1,
         apart: Boolean = false,
         page: String = "I",
-        sources: Int = 1,
+        viewerConfig: Boolean = true,
         inits: Int = 1,
         joined: Boolean = true,
         pages: Int = 1,
@@ -384,6 +650,13 @@ class SwipedReelRepliesTest {
         throughState: Boolean = false,
         statePublic: Boolean = true,
         adapterSpoiled: Boolean = false,
+        builders: List<String> = listOf("message"),
+        senderFlags: Int = AccessFlags.PUBLIC.value,
+        itemFlags: Int = AccessFlags.PUBLIC.value,
+        getter: String? = null,
+        finalSender: Boolean = false,
+        castsUser: Boolean = true,
+        senderInitFlags: Int = AccessFlags.PUBLIC.value,
     ): BytecodePatchContext {
         val pageOwner = if (pageApart) "Lfixture/Pages;" else if (hoisted != null) base else bar
         val handed = if (handsPage) "p1" else "p2"
@@ -448,7 +721,7 @@ class SwipedReelRepliesTest {
         }
         // Shaped like 456's 0I4a.A03: the info kept cast and sent on with a goto, or looked up, then tested,
         // and its missing info reported.
-        val current = method(
+        val current = if (getter != null) method(bar, "current", listOf(bar), info, 7, static, getter) else method(
             bar, "current", listOf(bar), info, 3, static,
             """
                 iget-object v1, p0, $bar->first:Ljava/lang/Object;
@@ -486,11 +759,15 @@ class SwipedReelRepliesTest {
             """,
         )
         val show = method(bar, "show", emptyList(), "V", 0, final, "return-void")
-        val barFields = List(sources) { ImmutableField(bar, if (it == 0) "source" else "source$it", VIEWER_SOURCE, final, null, null, null) } +
+        val barFields = listOf(ImmutableField(bar, "source", VIEWER_SOURCE, final, null, null, null)) +
             ImmutableField(bar, "adapter", adapter, final, null, null, null) +
             ImmutableField(bar, "state", state, final, null, null, null) +
             ImmutableField(bar, "first", "Ljava/lang/Object;", final, null, null, null)
         val stateAdapter = ImmutableField(state, "adapter", adapter, if (statePublic) final else AccessFlags.FINAL.value, null, null, null)
+        fun configs(owner: String) = if (!viewerConfig) emptyList() else listOf(
+            ImmutableField(owner, "config", VIEWER_CONFIG, final, null, null, null),
+            ImmutableField(owner, "NONE", VIEWER_CONFIG, static, null, null, null),
+        )
         // A static (int)String pool of shared strings holds the report too, and isn't the reply info.
         val pool = method("Lfixture/Pool;", "A00", listOf("I"), "Ljava/lang/String;", 1, static, "const-string v0, \"$REPLY_INFO_MISSING\"\nreturn-object v0")
         val report = method("Lfixture/Report;", "report", emptyList(), "V", 1, final, "const-string v0, \"$REPLY_INFO_MISSING\"\nreturn-void")
@@ -510,11 +787,92 @@ class SwipedReelRepliesTest {
                 "invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n$stores\nreturn-void",
             )
         }
+        // Shaped like 456.1's 07NS.A1Z: the data source builds a chat reel's info from what the reel carries.
+        val built = builders.mapIndexed { index, field ->
+            method(
+                source, if (index == 0) "build" else "build$index", listOf(item), info, 7, static,
+                """
+                    iget-object v0, p0, $item->senders:Ljava/util/List;
+                    if-eqz v0, :none
+                    const/4 v1, 0x0
+                    invoke-interface {v0, v1}, Ljava/util/List;->get(I)Ljava/lang/Object;
+                    move-result-object v0
+                    check-cast v0, $user
+                    iget-object v1, p0, $item->sent:Ljava/lang/Long;
+                    if-eqz v1, :none
+                    invoke-virtual {v1}, Ljava/lang/Long;->longValue()J
+                    move-result-wide v1
+                    new-instance v3, $sender
+                    invoke-direct {v3}, Ljava/lang/Object;-><init>()V
+                    iput-object v0, v3, $sender->user:$user
+                    iput-wide v1, v3, $sender->time:J
+                    iget-object v4, p0, $item->$field:Ljava/lang/String;
+                    const-string v5, ""
+                    const/4 v6, 0x0
+                    new-instance v0, $info
+                    invoke-direct {v0, v3, v4, v5, v6}, $initCall
+                    return-object v0
+                    :none
+                    const/4 v0, 0x0
+                    return-object v0
+                """,
+            )
+        }
+        // Shaped like 457's 0AY1.A1j on 386314341: the sender is final, made with the user and the time.
+        val builtFinal = builders.mapIndexed { index, field ->
+            method(
+                source, if (index == 0) "build" else "build$index", listOf(item), info, 7, static,
+                """
+                    iget-object v0, p0, $item->senders:Ljava/util/List;
+                    if-eqz v0, :none
+                    const/4 v1, 0x0
+                    invoke-interface {v0, v1}, Ljava/util/List;->get(I)Ljava/lang/Object;
+                    move-result-object v0
+                    ${if (castsUser) "check-cast v0, $user" else ""}
+                    iget-object v1, p0, $item->sent:Ljava/lang/Long;
+                    if-eqz v1, :none
+                    invoke-virtual {v1}, Ljava/lang/Number;->longValue()J
+                    move-result-wide v1
+                    new-instance v3, $sender
+                    invoke-direct {v3, v0, v1, v2}, $senderMade
+                    iget-object v4, p0, $item->$field:Ljava/lang/String;
+                    const-string v5, ""
+                    if-nez v4, :kept
+                    move-object v4, v5
+                    :kept
+                    const/4 v6, 0x0
+                    new-instance v0, $info
+                    invoke-direct {v0, v3, v4, v5, v6}, $initCall
+                    return-object v0
+                    :none
+                    const/4 v0, 0x0
+                    return-object v0
+                """,
+            )
+        }
+        val itemFields = listOf("message" to "Ljava/lang/String;", "other" to "Ljava/lang/String;", "senders" to "Ljava/util/List;", "sent" to "Ljava/lang/Long;")
+            .map { (name, type) -> ImmutableField(item, name, type, itemFlags, null, null, null) }
+        val senderFieldFlags = if (finalSender) senderFlags or AccessFlags.FINAL.value else senderFlags
+        val senderFields = listOf(ImmutableField(sender, "user", user, senderFieldFlags, null, null, null), ImmutableField(sender, "time", "J", senderFieldFlags, null, null, null))
+        val senderMethods = if (!finalSender) emptyList() else listOf(
+            method(
+                sender, "<init>", listOf(user, "J"), "V", 0, senderInitFlags or AccessFlags.CONSTRUCTOR.value,
+                """
+                    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+                    iput-object p1, p0, $sender->user:$user
+                    iput-wide p2, p0, $sender->time:J
+                    return-void
+                """,
+            ),
+        )
         val barSuper = if (hoisted != null) base else "Ljava/lang/Object;"
         val classes: List<ClassDef> = listOf(classDef(bar, barMethods, barFields, barSuper), classDef(info, constructors)) +
+            classDef(item, emptyList(), itemFields) + classDef(sender, senderMethods, senderFields) +
+            classDef(source, if (finalSender) builtFinal else built) +
             (if (apart) listOf(classDef(itemOwner, listOf(currentItem))) else emptyList()) +
             (if (pageOwner != bar) listOf(classDef(pageOwner, select)) else emptyList()) +
-            classDef(state, emptyList(), listOf(stateAdapter)) + classDef("Lfixture/Pool;", listOf(pool)) +
+            classDef(state, emptyList(), listOf(stateAdapter) + configs(state)) + classDef(adapter, emptyList(), configs(adapter)) +
+            classDef("Lfixture/Pool;", listOf(pool)) +
             (if (loaders > 1) listOf(classDef("Lfixture/Report;", listOf(report))) else emptyList()) +
             ImmutableClassDef.of(ExtensionDex.classDef(CHAT_REELS)) + ImmutableClassDef.of(ExtensionDex.classDef(CHAT_REELS_NOTICE))
         return PatchContexts.of(classes)

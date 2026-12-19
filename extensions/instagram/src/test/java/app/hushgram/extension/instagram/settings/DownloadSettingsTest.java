@@ -83,6 +83,7 @@ public class DownloadSettingsTest {
         Settings.FILENAME_TEMPLATE.resetToDefault();
         Settings.SAVE_FOLDER_PER_ACCOUNT.resetToDefault();
         Settings.SAVE_NAME_BY_POST.resetToDefault();
+        Settings.SAVE_POST_DATE.resetToDefault();
         Settings.SEND_DOWNLOADS_TO_APP.resetToDefault();
         Settings.OPEN_IN_PLAYER.resetToDefault();
         Settings.POST_DETAILS.resetToDefault();
@@ -102,6 +103,7 @@ public class DownloadSettingsTest {
         Settings.REEL_NOT_INTERESTED_BUTTON.resetToDefault();
         Settings.REEL_BLOCK_BUTTON.resetToDefault();
         Settings.HIDE_SOUND_REELS.resetToDefault();
+        Settings.HIDE_SOUND_HOME.resetToDefault();
         Settings.TEXT_BUTTON_ON_REELS.resetToDefault();
         Settings.SPEED_BUTTON_ON_REELS.resetToDefault();
         Settings.FULL_SCREEN_BUTTON_ON_REELS.resetToDefault();
@@ -259,6 +261,37 @@ public class DownloadSettingsTest {
             assertEquals(-1, indexOfKey(rows, Settings.HIDE_SOUND_REELS.key));
             assertEquals(-1, indexOfKey(rows, HushgramPreferenceFragment.HIDDEN_SOUNDS_ROW));
             assertFalse(ConfigurationBackup.eligible().containsKey(Settings.HIDE_SOUND_REELS.key));
+        }
+    }
+
+    /**
+     * Also on Home (#822) sits right under the Hidden sounds row with Home's reads in the build, off
+     * to start and waiting for Hide reels by sound. It goes in a settings file, and a build without
+     * Home's reads has neither the row nor the key.
+     */
+    @Test
+    public void alsoOnHomeSitsUnderHiddenSoundsWithHomesReadsInTheBuild() {
+        PatchFamily.inBuildForTests = EnumSet.of(PatchFamily.REEL_DOWNLOAD, PatchFamily.FEED_SUGGESTIONS);
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            HushgramPreferenceFragment page = pageIn(controller);
+            PreferenceGroup reels = section(page.getPreferenceScreen(), "Reels");
+            Preference row = reels.findPreference(Settings.HIDE_SOUND_HOME.key);
+            assertTrue("Also on Home isn't under Reels", row instanceof SwitchPreference);
+            assertEquals("Also on Home", String.valueOf(row.getTitle()));
+            assertTrue(String.valueOf(row.getSummary()).contains("hidden sound"));
+            assertFalse("it starts off", ((SwitchPreference) row).isChecked());
+            List<Preference> rows = rowsOf(page);
+            assertEquals(indexOfKey(rows, HushgramPreferenceFragment.HIDDEN_SOUNDS_ROW) + 1, indexOfKey(rows, Settings.HIDE_SOUND_HOME.key));
+            assertFalse("it waits for Hide reels by sound", row.isEnabled());
+            ((SwitchPreference) page.findPreference(Settings.HIDE_SOUND_REELS.key)).setChecked(true);
+            ShadowLooper.idleMainLooper();
+            assertTrue(row.isEnabled());
+            assertTrue(ConfigurationBackup.eligible().containsKey(Settings.HIDE_SOUND_HOME.key));
+        }
+        PatchFamily.inBuildForTests = EnumSet.of(PatchFamily.REEL_DOWNLOAD);
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            assertEquals(-1, indexOfKey(rowsOf(pageIn(controller)), Settings.HIDE_SOUND_HOME.key));
+            assertFalse(ConfigurationBackup.eligible().containsKey(Settings.HIDE_SOUND_HOME.key));
         }
     }
 
@@ -622,9 +655,10 @@ public class DownloadSettingsTest {
             assertTrue(row instanceof SwitchPreference);
             assertFalse(((SwitchPreference) row).isChecked());
             assertEquals("Ask for VP9 instead of AV1", String.valueOf(row.getTitle()));
-            assertEquals("Tells Instagram your phone has no AV1 decoder, which takes a restart. A post or reel that "
-                    + "still comes as AV1 is saved as VP9 from Instagram's website when it offers one. Stories can "
-                    + "still be AV1, and Convert to keep the full size turns those into H.264.",
+            assertEquals("Tells Instagram your phone has no AV1 decoder, which takes a restart. A public post or reel "
+                    + "is saved from Instagram's website when that copy is VP9 where the app has AV1, or sharper or "
+                    + "smoother, up to 1440p at 60 fps. Stories can still be AV1, and Convert to keep the full size "
+                    + "turns those into H.264.",
                     String.valueOf(row.getSummary()));
             assertTrue(ConfigurationBackup.eligible().containsKey(Settings.ASK_FOR_VP9.key));
         }
@@ -1166,9 +1200,10 @@ public class DownloadSettingsTest {
 
     /**
      * Skip what's already saved sits in the download naming rows, under Name saves by account and
-     * post time and the Add the source to saved photos and videos row that follows it, with Clear download
-     * history directly under Skip. The switch starts off and goes in a settings file, the list it
-     * keeps never does, and Clear forgets the list at once and says so (#150).
+     * post time, Date saves by when they were posted and the Add the source to saved photos and
+     * videos row that follow it, with Clear download history directly under Skip. The switch starts
+     * off and goes in a settings file, the list it keeps never does, and Clear forgets the list at
+     * once and says so (#150).
      */
     @Test
     public void skipWhatsAlreadySavedSitsUnderTheNameSwitchWithItsClearRow() throws Exception {
@@ -1179,6 +1214,7 @@ public class DownloadSettingsTest {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
             PreferenceGroup downloads = section(pageIn(controller).getPreferenceScreen(), "Downloads");
             int byPost = -1;
+            int date = -1;
             int metadata = -1;
             int scrub = -1;
             int skip = -1;
@@ -1186,13 +1222,25 @@ public class DownloadSettingsTest {
             for (int i = 0; i < downloads.getPreferenceCount(); i++) {
                 String key = downloads.getPreference(i).getKey();
                 if (Settings.SAVE_NAME_BY_POST.key.equals(key)) byPost = i;
+                if (Settings.SAVE_POST_DATE.key.equals(key)) date = i;
                 if (Settings.SAVE_PHOTO_METADATA.key.equals(key)) metadata = i;
                 if (Settings.SAVE_PHOTO_SCRUB.key.equals(key)) scrub = i;
                 if (Settings.DOWNLOAD_SKIP_SAVED.key.equals(key)) skip = i;
                 if (HushgramPreferenceFragment.CLEAR_DOWNLOAD_HISTORY.equals(key)) clear = i;
             }
-            assertEquals(byPost + 1, metadata);
+            assertEquals(byPost + 1, date);
+            assertEquals(date + 1, metadata);
             assertEquals(metadata + 1, scrub);
+
+            // Date saves by when they were posted (#792) sits right under Name saves by post, off at first.
+            Preference dateRow = downloads.getPreference(date);
+            assertTrue(dateRow instanceof SwitchPreference);
+            assertEquals("Date saves by when they were posted", String.valueOf(dateRow.getTitle()));
+            assertTrue(String.valueOf(dateRow.getSummary()),
+                    String.valueOf(dateRow.getSummary()).contains("the time its post went up"));
+            assertFalse(((SwitchPreference) dateRow).isChecked());
+            assertFalse(Settings.SAVE_POST_DATE.get());
+            assertTrue(ConfigurationBackup.eligible().containsKey(Settings.SAVE_POST_DATE.key));
             assertEquals(scrub + 1, skip);
             assertEquals(skip + 1, clear);
 

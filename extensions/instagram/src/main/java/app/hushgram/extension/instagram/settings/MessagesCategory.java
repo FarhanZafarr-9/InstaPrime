@@ -31,6 +31,7 @@ final class MessagesCategory {
     static void add(HushgramPreferenceFragment page, PreferenceScreen screen, Context context, Set<PatchFamily> build) {
         PreferenceCategory messages = null;
         if (build.contains(PatchFamily.NOTES_ROW) || build.contains(PatchFamily.SPLIT_NOTES_ROW)
+                || build.contains(PatchFamily.INBOX_TABS)
                 || build.contains(PatchFamily.INBOX_SEARCH)
                 || build.contains(PatchFamily.INBOX_SUGGESTIONS) || build.contains(PatchFamily.NEW_MESSAGE)
                 || build.contains(PatchFamily.INSTANTS)
@@ -59,7 +60,8 @@ final class MessagesCategory {
                 || build.contains(PatchFamily.MESSAGE_GESTURES)
                 || build.contains(PatchFamily.GLASS_CHAT)
                 || build.contains(PatchFamily.CENTER_CHAT_NAME)
-                || build.contains(PatchFamily.FULL_SCREEN_BARS)) {
+                || build.contains(PatchFamily.FULL_SCREEN_BARS)
+                || build.contains(PatchFamily.SAVED_ON_PROFILE)) {
             messages = category(screen, L10n.t("Messages"), SettingsIcons.CHATS,
                     L10n.t("Privacy and controls for your chats."));
             if (build.contains(PatchFamily.NOTES_ROW)) {
@@ -74,6 +76,12 @@ final class MessagesCategory {
                         L10n.t("Splits the row of notes into three stacks, Instants, Notes and Stories, the layout "
                                 + "Instagram is trying out. Restart Instagram to see the change.")));
             }
+            if (build.contains(PatchFamily.INBOX_TABS)) {
+                messages.addPreference(toggle(context, Settings.INBOX_TABS, L10n.t("Primary and General tabs"),
+                        L10n.t("Experimental. Adds the Primary and General tabs that professional accounts get to "
+                                + "your messages. Instagram may put every chat in Primary at first. Starts off. "
+                                + "Restart Instagram to see the change.")));
+            }
             if (build.contains(PatchFamily.INBOX_SEARCH)) {
                 messages.addPreference(toggle(context, Settings.HIDE_INBOX_SEARCH,
                         L10n.t("Hide the search bar in Messages"),
@@ -83,8 +91,8 @@ final class MessagesCategory {
             if (build.contains(PatchFamily.INBOX_SUGGESTIONS)) {
                 messages.addPreference(toggle(context, Settings.HIDE_INBOX_SUGGESTIONS,
                         L10n.t("Hide suggested accounts in Messages"),
-                        L10n.t("Takes the accounts Instagram suggests off the bottom of your messages. Your chats "
-                                + "and follow requests stay. Restart Instagram to see the change.")));
+                        L10n.t("Takes the accounts Instagram suggests off the bottom of your messages and out of "
+                                + "the search there. Your chats and follow requests stay. Restart Instagram to see the change.")));
             }
             if (build.contains(PatchFamily.NEW_MESSAGE)) {
                 messages.addPreference(toggle(context, Settings.HIDE_NEW_MESSAGE_SUGGESTIONS,
@@ -219,6 +227,11 @@ final class MessagesCategory {
                                 + "Downloads, HushGram folder, one line per message. Select messages in the same menu lets "
                                 + "you tick messages to copy, share or save.")));
             }
+            if (build.contains(PatchFamily.CHAT_BUTTON_LINKS)) {
+                messages.addPreference(toggle(context, Settings.COPY_CHAT_BUTTON_LINKS, L10n.t("Copy links from chat buttons"),
+                        L10n.t("Hold a message with link buttons, like the ones automated accounts send, and tap Copy "
+                                + "link to copy where a button goes without opening it. With several buttons you pick one.")));
+            }
             if (build.contains(PatchFamily.ASK_BEFORE_CALL)) {
                 messages.addPreference(toggle(context, Settings.ASK_BEFORE_CALL, L10n.t("Ask before a call"),
                         L10n.t("Tapping a call button in a chat asks first, so a stray tap doesn't ring anyone. "
@@ -311,6 +324,11 @@ final class MessagesCategory {
                         L10n.t("Hides the status bar and the navigation bar while your messages or a chat shows. Swipe "
                                 + "in from the edge to bring them back for a moment. Back and the keyboard work as usual.")));
             }
+            if (build.contains(PatchFamily.SAVED_ON_PROFILE)) {
+                messages.addPreference(toggle(context, Settings.FAST_SCROLL_CHATS, L10n.t("Fast scroll in chats"),
+                        L10n.t("Shows a handle at the right edge of a chat while it scrolls. Drag it up to your "
+                                + "older messages and back down to the newest.")));
+            }
             if (build.contains(PatchFamily.MESSAGES_LOCK)) {
                 messages.addPreference(lockToggle(context, Settings.LOCK_MESSAGES, L10n.t("Lock your messages"),
                         L10n.t("Your inbox and chats stay covered until your fingerprint, face or screen lock says it's "
@@ -335,6 +353,10 @@ final class MessagesCategory {
                         L10n.t("Two quick taps on the Messages button, on the tab bar or at the top of Home, show "
                                 + "your hidden chats in your inbox after your screen lock or PIN. Two more taps hide them "
                                 + "again. Long press a chat to hide or unhide it. One tap opens Messages as usual.")));
+                messages.addPreference(toggle(context, Settings.CHAT_GROUPS, L10n.t("Chat groups"),
+                        L10n.t("Long press a chat and tap Move to group to put it in a group you name. It leaves "
+                                + "your main inbox. Long press the Messages button to show one group, or all chats. "
+                                + "Groups stay on this phone.")));
                 messages.addPreference(page.pinnedChatsRow(context));
             }
         }

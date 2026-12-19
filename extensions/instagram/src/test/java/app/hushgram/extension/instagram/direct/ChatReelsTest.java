@@ -4,6 +4,13 @@
  */
 package app.hushgram.extension.instagram.direct;
 
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.BLEND;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CHAT;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CHATS_BLEND;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.CLIPS_TAB;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.NO_CHAT;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.SEARCH;
+import static app.hushgram.extension.instagram.direct.ViewerConfigs.THREAD;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -34,7 +41,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.ToIntFunction;
 
+import app.hushgram.extension.instagram.direct.ViewerConfigs.Source;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.shared.SettingsContextRule;
@@ -56,6 +65,7 @@ public class ChatReelsTest {
         Settings.SWIPE_CHAT_REELS.save(true);
         HookStatus.clear();
         ChatReels.forgetComment();
+        ViewerConfigs.install();
     }
 
     @After
@@ -70,7 +80,13 @@ public class ChatReelsTest {
         ChatReels.covered();
         ChatReels.forgetSent();
         ChatReels.forgetComment();
+        ChatReels.forgetReplies();
+        ChatReels.forgetViewers();
+        ViewerConfigs.reset();
     }
+
+    /** Whether a test reel carries its chat message: yes for one named "c...", no for any other. */
+    private static final ToIntFunction<Object> CARRIES = item -> String.valueOf(item).startsWith("c") ? 1 : 0;
 
     /** The patch is in Manager's default selection, so its switch starts off. */
     @Test
@@ -205,7 +221,7 @@ public class ChatReelsTest {
         Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
         assertFalse("yours, no flag", ChatReels.received(new Message("a1", "7", false), new Wrapper("7", "m1"), new Object()));
         assertTrue("its reel is left out of the server's pages", ChatReels.isSent("m1"));
-        assertEquals("the next page leaves it out", Collections.singletonList("m0"), page(Source.DIRECT, "m0", "m1"));
+        assertEquals("the next page leaves it out", Collections.singletonList("m0"), page(CHAT, "m0", "m1"));
 
         assertTrue("theirs", ChatReels.received(new Message("b2", "8", false), new Wrapper("7", "m2"), new Object()));
         assertFalse("their reel isn't remembered", ChatReels.isSent("m2"));
@@ -214,6 +230,41 @@ public class ChatReelsTest {
         assertTrue("no sender", ChatReels.received(new Message("e5", null, false), new Wrapper("7", "m5"), new Object()));
         assertTrue("an empty sender", ChatReels.received(new Message("f6", "", false), new Wrapper("", "m6"), new Object()));
         assertTrue("no wrapper", ChatReels.received(new Message("g7", "7", false), null, new Object()));
+        assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
+    }
+
+    /**
+     * On 457 the wrapper answers no reel item for any message, so a reel you sent was never remembered
+     * and came back in the server's next page, whose ids are "pk_owner". The message keeps the id of the
+     * media it shares, its pk, so that's remembered, wrapper or not, and a page's reel with that pk is
+     * left out. A reel posted by you that you didn't send stays (#738).
+     */
+    @Test
+    @Config(shadows = Messages.class)
+    public void aReelYouSentIsKnownByTheMediaItShares() {
+        Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
+        assertFalse("yours", ChatReels.received(new Message("a1", "7", false, "3701"), new Wrapper("7", null), new Object()));
+        assertTrue("by its pk", ChatReels.isSent("3701_4788"));
+        assertEquals("the next page leaves it out", Arrays.asList("3700_4788", "3702_7"),
+                page(CHAT, "3700_4788", "3701_4788", "3702_7"));
+        assertFalse("flagged, no wrapper", ChatReels.received(new Message("b2", "7", true, "3703"), null, new Object()));
+        assertTrue("remembered without a wrapper", ChatReels.isSent("3703_99"));
+
+        assertTrue("theirs", ChatReels.received(new Message("c3", "8", false, "3704"), new Wrapper("7", null), new Object()));
+        assertFalse("their reel isn't remembered", ChatReels.isSent("3704_8"));
+        assertFalse("a reel posted by you isn't one you sent", ChatReels.isSent("3702_7"));
+
+        // A reel item's own id keys by its pk too, and the tapped message forgets its media.
+        ChatReels.rememberSent("3705_4788", "e5");
+        assertTrue("an item's id, by its pk", ChatReels.isSent("3705"));
+        Object tapped = new Object() {
+            @Override public String toString() {
+                return "MessageIdentifier{itemId=f6}";
+            }
+        };
+        assertTrue(ChatReels.open(tapped, null));
+        assertTrue("the tapped one", ChatReels.received(new Message("f6", "7", true, "3701"), new Wrapper("7", null), new Object()));
+        assertFalse("is forgotten", ChatReels.isSent("3701_4788"));
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
     }
 
@@ -228,16 +279,25 @@ public class ChatReelsTest {
         assertFalse(ChatReels.sentBy("", ""));
     }
 
-    /** One of Instagram's direct messages, as the bridges read it: its item id, sender and sent-by-you flag. */
+    /**
+     * One of Instagram's direct messages, as the bridges read it: its item id, sender, sent-by-you flag
+     * and the id of the media it shares.
+     */
     static final class Message {
         final String id;
         final String sender;
         final boolean flagged;
+        final String shared;
 
         Message(String id, String sender, boolean flagged) {
+            this(id, sender, flagged, null);
+        }
+
+        Message(String id, String sender, boolean flagged, String shared) {
             this.id = id;
             this.sender = sender;
             this.flagged = flagged;
+            this.shared = shared;
         }
     }
 
@@ -252,7 +312,10 @@ public class ChatReelsTest {
         }
     }
 
-    /** The bridges the patch writes, reading {@link Message} and {@link Wrapper}; the wrapper stands in for its reel too. */
+    /**
+     * The bridges the patch writes, reading {@link Message} and {@link Wrapper}; the wrapper stands in
+     * for its reel too, and one without a media id has none, as on 457.
+     */
     @Implements(value = ChatReels.class, isInAndroidSdk = false)
     public static class Messages {
         @Implementation protected static boolean sentByViewer(Object message) {
@@ -271,8 +334,12 @@ public class ChatReelsTest {
             return wrapper instanceof Wrapper ? ((Wrapper) wrapper).viewer : null;
         }
 
+        @Implementation protected static String sharedMediaId(Object message) {
+            return message instanceof Message ? ((Message) message).shared : null;
+        }
+
         @Implementation protected static Object reel(Object wrapper) {
-            return wrapper;
+            return wrapper instanceof Wrapper && ((Wrapper) wrapper).media == null ? null : wrapper;
         }
 
         @Implementation protected static String mediaId(Object reel) {
@@ -293,20 +360,20 @@ public class ChatReelsTest {
     public void aServerPageLeavesOutTheReelsYouSentOnlyFromAChatWithTheSwitchOn() {
         ChatReels.rememberSent("m1", "a1");
         List<String> items = Arrays.asList("m0", "m1", "m2");
-        assertSame("off, the page stands", items, ChatReels.leaveOutSent(items, Source.DIRECT, String::valueOf));
+        assertSame("off, the page stands", items, ChatReels.leaveOutSent(items, CHAT, String::valueOf));
 
         Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
-        assertEquals(Arrays.asList("m0", "m2"), page(Source.DIRECT, "m0", "m1", "m2"));
-        assertEquals("a page of only sent reels", Collections.emptyList(), page(Source.DIRECT, "m1"));
-        assertEquals("a sent reel first", Collections.singletonList("m2"), page(Source.DIRECT, "m1", "m2"));
-        assertSame("the Reels tab", items, ChatReels.leaveOutSent(items, Source.CLIPS_TAB, String::valueOf));
-        assertSame("no source", items, ChatReels.leaveOutSent(items, null, String::valueOf));
+        assertEquals(Arrays.asList("m0", "m2"), page(CHAT, "m0", "m1", "m2"));
+        assertEquals("a page of only sent reels", Collections.emptyList(), page(CHAT, "m1"));
+        assertEquals("a sent reel first", Collections.singletonList("m2"), page(CHAT, "m1", "m2"));
+        assertSame("the Reels tab", items, ChatReels.leaveOutSent(items, CLIPS_TAB, String::valueOf));
+        assertSame("no config", items, ChatReels.leaveOutSent(items, null, String::valueOf));
         List<String> received = Arrays.asList("m0", "m2");
-        assertSame("nothing you sent", received, ChatReels.leaveOutSent(received, Source.DIRECT, String::valueOf));
-        assertSame("no page", null, ChatReels.leaveOutSent(null, Source.DIRECT, String::valueOf));
+        assertSame("nothing you sent", received, ChatReels.leaveOutSent(received, CHAT, String::valueOf));
+        assertSame("no page", null, ChatReels.leaveOutSent(null, CHAT, String::valueOf));
         assertEquals("a null item stays", Arrays.asList(null, "m2"),
-            ChatReels.leaveOutSent(Arrays.asList(null, "m1", "m2"), Source.DIRECT, String::valueOf));
-        assertSame("items with no media", items, ChatReels.leaveOutSent(items, Source.DIRECT, item -> null));
+            ChatReels.leaveOutSent(Arrays.asList(null, "m1", "m2"), CHAT, String::valueOf));
+        assertSame("items with no media", items, ChatReels.leaveOutSent(items, CHAT, item -> null));
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
     }
 
@@ -324,7 +391,7 @@ public class ChatReelsTest {
         assertTrue(ChatReels.open(tapped, null));
         ChatReels.rememberSent("m1", "a1");
         ChatReels.covered();
-        assertEquals(Arrays.asList("m0", "m1"), page(Source.DIRECT, "m0", "m1", "m2"));
+        assertEquals(Arrays.asList("m0", "m1"), page(CHAT, "m0", "m1", "m2"));
     }
 
     /** Paused, before the settings are read or on a failure, the page stands. */
@@ -335,14 +402,139 @@ public class ChatReelsTest {
         List<String> items = Arrays.asList("m0", "m1");
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertSame("paused", items, ChatReels.leaveOutSent(items, Source.DIRECT, String::valueOf));
+        assertSame("paused", items, ChatReels.leaveOutSent(items, CHAT, String::valueOf));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        SettingsContextRule.withoutContext(() -> assertSame("no context", items, ChatReels.leaveOutSent(items, Source.DIRECT, String::valueOf)));
-        assertSame("a failing read", items, ChatReels.leaveOutSent(items, Source.DIRECT, item -> {
+        SettingsContextRule.withoutContext(() -> assertSame("no context", items, ChatReels.leaveOutSent(items, CHAT, String::valueOf)));
+        assertSame("a failing read", items, ChatReels.leaveOutSent(items, CHAT, item -> {
             throw new IllegalStateException("no media");
         }));
-        assertTrue("the stub's page stands", ChatReels.leaveOutSent(items, Source.DIRECT) == items);
+        assertTrue("the stub's page stands", ChatReels.leaveOutSent(items, CHAT) == items);
+    }
+
+    /** [media] as a page of [config]'s viewer, where a reel named "c..." carries its chat message and any other doesn't. */
+    private static List<?> stopPage(Object config, String... media) {
+        return ChatReels.pageOf(Arrays.asList(media), config, String::valueOf, CARRIES);
+    }
+
+    /**
+     * With "Stop after the chat's reels" on, a suggested reel that comes in past the chat's own is left
+     * out of that page and of the viewer's later ones, whichever way it comes in (#804).
+     */
+    @Test
+    public void theStopLeavesSuggestedReelsOutPastTheChatsOwn() {
+        List<String> items = Arrays.asList("c1", "s1");
+        assertSame("off, the page stands", items, ChatReels.pageOf(items, CHAT, String::valueOf, item -> 0));
+
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        assertEquals(Arrays.asList("c1", "c2"), stopPage(CHAT, "c1", "c2", "s1", "s2"));
+        assertEquals("a later page of suggested reels", Collections.emptyList(), stopPage(CHAT, "s3"));
+        assertEquals("a later page's own reel", Collections.singletonList("c3"), stopPage(CHAT, "s4", "c3"));
+        assertTrue(HookStatus.report().toString(), HookStatus.report().toString().contains(ChatReels.PAST_CHAT));
+
+        ViewerConfigs.Config other = new ViewerConfigs.Config(Source.DIRECT, THREAD);
+        assertEquals("another viewer, before its chat's reels", Arrays.asList("s1", "c1"), stopPage(other, "s1", "c1", "s2"));
+        assertEquals("a Blend's viewer holding the chat", Collections.singletonList("c1"), stopPage(CHATS_BLEND, "c1", "s1"));
+        List<String> tab = Arrays.asList("c1", "s1");
+        assertSame("the Reels tab", tab, ChatReels.pageOf(tab, CLIPS_TAB, String::valueOf, CARRIES));
+        assertSame("a search", tab, ChatReels.pageOf(tab, SEARCH, String::valueOf, CARRIES));
+        assertEquals("a null item past the chat's", Collections.singletonList("c1"), stopPage(CHAT, "c1", null));
+    }
+
+    /**
+     * The chat's own reels always pass the stop: the ones carrying their message, the ones the chat's
+     * loaded messages hold (the reels the viewer opened with), and the ones you sent, which "Only
+     * received reels" alone leaves out (#804).
+     */
+    @Test
+    public void theChatsOwnReelsAlwaysPassTheStop() {
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        Object chat = new Object();
+        ChatReels.rememberReply(chat, "r1", "a1", "info a1");
+        ChatReels.rememberReply(chat, "r2", "a2", "info a2");
+        ChatReels.rememberSent("c9", "b9");
+        ChatReels.rememberSent("r2", "a2");
+        assertEquals("received and sent, carried and remembered", Arrays.asList("r1", "c1", "r2", "c9"),
+            stopPage(CHAT, "r1", "c1", "s1", "r2", "c9", "s2"));
+        assertEquals("remembered ones alone", Arrays.asList("r1", "r2"), stopPage(new ViewerConfigs.Config(Source.DIRECT, THREAD), "r1", "r2"));
+
+        Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
+        assertEquals("only received leaves out the sent ones", Arrays.asList("r1", "c1"), stopPage(CHAT, "r1", "c1", "s1", "r2", "c9", "s2"));
+    }
+
+
+    /** An unwritten bridge, a failing read, a pause or the stubs keep the page. */
+    @Test
+    public void theStopKeepsThePageWhenItCantTell() {
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        List<String> items = Arrays.asList("c1", "s1");
+        assertSame("an unwritten bridge", items, ChatReels.pageOf(items, CHAT, String::valueOf, item -> -1));
+        assertSame("a failing bridge", items, ChatReels.pageOf(items, CHAT, String::valueOf, item -> {
+            throw new IllegalStateException("not a reel");
+        }));
+        BaseSettings.PAUSED.save(true);
+        PauseForTests.pause(HushgramPause.Reason.SWITCH);
+        assertSame("paused", items, ChatReels.pageOf(items, CHAT, String::valueOf, CARRIES));
+        BaseSettings.PAUSED.save(false);
+        PauseForTests.resume();
+        assertTrue("the stubs' page stands", ChatReels.leaveOutSent(items, CHAT) == items);
+        assertEquals("nothing was had while it couldn't tell", Collections.singletonList("s1"), stopPage(CHAT, "s1"));
+    }
+
+    /**
+     * A reel the adapter puts in on its own at a position is asked the way a page's reels are: past
+     * the chat's own reels a suggested one stays out, and the chat's own, carried, remembered or sent,
+     * still go in (#804).
+     */
+    @Test
+    public void aReelPutInOnItsOwnIsAskedTheWayAPageIs() {
+        assertEquals("off, it goes in", 1, ChatReels.insertOf("s1", CHAT, String::valueOf, CARRIES));
+
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        assertEquals("a suggested reel before the chat's", 1, ChatReels.insertOf("s1", CHAT, String::valueOf, CARRIES));
+        assertEquals("the chat's reel", 1, ChatReels.insertOf("c1", CHAT, String::valueOf, CARRIES));
+        assertEquals("a suggested reel after it", 0, ChatReels.insertOf("s2", CHAT, String::valueOf, CARRIES));
+        assertEquals("the chat's next reel", 1, ChatReels.insertOf("c2", CHAT, String::valueOf, CARRIES));
+        assertEquals("a null reel", 1, ChatReels.insertOf(null, CHAT, String::valueOf, CARRIES));
+        assertEquals("the Reels tab", 1, ChatReels.insertOf("s3", CLIPS_TAB, String::valueOf, CARRIES));
+        assertEquals("a search", 1, ChatReels.insertOf("s3", SEARCH, String::valueOf, CARRIES));
+        assertTrue(HookStatus.report().toString(), HookStatus.report().toString().contains(ChatReels.PAST_CHAT));
+
+        ViewerConfigs.Config paged = new ViewerConfigs.Config(Source.DIRECT, THREAD);
+        assertEquals(Collections.singletonList("c1"), stopPage(paged, "c1", "s1"));
+        assertEquals("after a page of the chat's", 0, ChatReels.insertOf("s2", paged, String::valueOf, CARRIES));
+
+        Object chat = new Object();
+        ChatReels.rememberReply(chat, "r1", "a1", "info a1");
+        ChatReels.rememberSent("r2", "a2");
+        ChatReels.rememberReply(chat, "r2", "a2", "info a2");
+        ViewerConfigs.Config remembered = new ViewerConfigs.Config(Source.DIRECT, THREAD);
+        assertEquals("a remembered reel", 1, ChatReels.insertOf("r1", remembered, String::valueOf, CARRIES));
+        assertEquals("a remembered one you sent", 1, ChatReels.insertOf("r2", remembered, String::valueOf, CARRIES));
+        assertEquals("then a suggested one", 0, ChatReels.insertOf("s1", remembered, String::valueOf, CARRIES));
+
+        Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
+        assertEquals("only received leaves out the one you sent", 0, ChatReels.insertOf("r2", remembered, String::valueOf, CARRIES));
+        assertEquals("and keeps the received one", 1, ChatReels.insertOf("r1", remembered, String::valueOf, CARRIES));
+    }
+
+    /** An unwritten bridge, a failing read, a pause or the stubs put the reel in. */
+    @Test
+    public void aReelPutInOnItsOwnGoesInWhenItCantTell() {
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        assertEquals(Collections.singletonList("c1"), stopPage(CHAT, "c1"));
+        assertEquals("an unwritten bridge", 1, ChatReels.insertOf("s1", CHAT, String::valueOf, item -> -1));
+        assertEquals("a failing bridge", 1, ChatReels.insertOf("s1", CHAT, String::valueOf, item -> {
+            throw new IllegalStateException("not a reel");
+        }));
+        BaseSettings.PAUSED.save(true);
+        PauseForTests.pause(HushgramPause.Reason.SWITCH);
+        assertEquals("paused", 1, ChatReels.insertOf("s1", CHAT, String::valueOf, CARRIES));
+        BaseSettings.PAUSED.save(false);
+        PauseForTests.resume();
+        assertEquals("the stubs", 1, ChatReels.insertsReel("s1", CHAT));
+        assertEquals("no config", 1, ChatReels.insertsReel("s1", null));
+        assertEquals("back on, it stays out", 0, ChatReels.insertOf("s1", CHAT, String::valueOf, CARRIES));
     }
 
     /** Only the latest sent reels are remembered. */
@@ -354,69 +546,66 @@ public class ChatReelsTest {
         assertTrue("the newest", ChatReels.isSent("m" + ChatReels.SENT_KEPT));
     }
 
-    /** Stand-ins for Instagram's viewer sources, named as its enum names them. */
-    private enum Source { DIRECT, DIRECT_SEARCH, CLIPS_TAB }
-
     /** A cached reel is skipped only in a viewer opened from a chat, and only with the stop on (#390). */
     @Test
     public void aCachedReelIsSkippedOnlyAfterAChatsReels() {
-        assertFalse("off to start, the cached reel goes in", ChatReels.stopCached(Source.DIRECT));
+        assertFalse("off to start, the cached reel goes in", ChatReels.stopCached(CHAT));
         Settings.STOP_AFTER_CHAT_REELS.save(true);
-        assertTrue("a chat's viewer", ChatReels.stopCached(Source.DIRECT));
-        assertFalse("the Reels tab", ChatReels.stopCached(Source.CLIPS_TAB));
-        assertFalse("search in chats", ChatReels.stopCached(Source.DIRECT_SEARCH));
-        assertFalse("no source", ChatReels.stopCached(null));
-        assertFalse("not a source", ChatReels.stopCached("DIRECT"));
+        assertTrue("a chat's viewer", ChatReels.stopCached(CHAT));
+        assertFalse("the Reels tab", ChatReels.stopCached(CLIPS_TAB));
+        assertFalse("search in chats", ChatReels.stopCached(SEARCH));
+        assertFalse("no config", ChatReels.stopCached(null));
+        assertFalse("not a config", ChatReels.stopCached(Source.DIRECT));
 
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertFalse("paused", ChatReels.stopCached(Source.DIRECT));
+        assertFalse("paused", ChatReels.stopCached(CHAT));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        assertTrue("back on", ChatReels.stopCached(Source.DIRECT));
+        assertTrue("back on", ChatReels.stopCached(CHAT));
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
     }
 
     /** A pull down refreshes everywhere but a chat's viewer with the stop on, where it would bring suggestions (#390). */
     @Test
     public void aPullDownRefreshesEverywhereButAChatsViewer() {
-        assertTrue("off to start, Instagram refreshes", ChatReels.refresh(Source.DIRECT));
+        assertTrue("off to start, Instagram refreshes", ChatReels.refresh(CHAT));
         Settings.STOP_AFTER_CHAT_REELS.save(true);
-        assertFalse("a chat's viewer", ChatReels.refresh(Source.DIRECT));
-        assertTrue("the Reels tab", ChatReels.refresh(Source.CLIPS_TAB));
-        assertTrue("search in chats", ChatReels.refresh(Source.DIRECT_SEARCH));
-        assertTrue("no source", ChatReels.refresh(null));
+        assertFalse("a chat's viewer", ChatReels.refresh(CHAT));
+        assertTrue("the Reels tab", ChatReels.refresh(CLIPS_TAB));
+        assertTrue("search in chats", ChatReels.refresh(SEARCH));
+        assertTrue("no config", ChatReels.refresh(null));
 
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertTrue("paused", ChatReels.refresh(Source.DIRECT));
+        assertTrue("paused", ChatReels.refresh(CHAT));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        SettingsContextRule.withoutContext(() -> assertTrue("no context", ChatReels.refresh(Source.DIRECT)));
-        assertFalse("back on", ChatReels.refresh(Source.DIRECT));
+        SettingsContextRule.withoutContext(() -> assertTrue("no context", ChatReels.refresh(CHAT)));
+        assertFalse("back on", ChatReels.refresh(CHAT));
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
     }
 
     /** The loading placeholder is left out only after a chat's reels with the stop on, never added (#390). */
     @Test
     public void thePlaceholderIsLeftOutOnlyAfterAChatsReels() {
-        assertTrue("off to start, Instagram's placeholder stays", ChatReels.placeholder(Source.DIRECT, 1));
+        assertTrue("off to start, Instagram's placeholder stays", ChatReels.placeholder(CHAT, 1));
         Settings.STOP_AFTER_CHAT_REELS.save(true);
-        assertFalse("a chat's viewer", ChatReels.placeholder(Source.DIRECT, 1));
-        assertTrue("the Reels tab", ChatReels.placeholder(Source.CLIPS_TAB, 1));
-        assertTrue("search in chats", ChatReels.placeholder(Source.DIRECT_SEARCH, 1));
-        assertTrue("no source", ChatReels.placeholder(null, 1));
-        for (Object source : new Object[] {Source.DIRECT, Source.CLIPS_TAB, null}) {
-            assertFalse("Instagram asked for none: " + source, ChatReels.placeholder(source, 0));
+        assertFalse("a chat's viewer", ChatReels.placeholder(CHAT, 1));
+        assertTrue("the Reels tab", ChatReels.placeholder(CLIPS_TAB, 1));
+        assertTrue("search in chats", ChatReels.placeholder(SEARCH, 1));
+        assertTrue("no config", ChatReels.placeholder(null, 1));
+        for (Object config : new Object[] {CHAT, CLIPS_TAB, null}) {
+            assertFalse("Instagram asked for none: " + config, ChatReels.placeholder(config, 0));
         }
 
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertTrue("paused", ChatReels.placeholder(Source.DIRECT, 1));
+        assertTrue("paused", ChatReels.placeholder(CHAT, 1));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
-        SettingsContextRule.withoutContext(() -> assertTrue("no context", ChatReels.placeholder(Source.DIRECT, 1)));
-        assertFalse("back on", ChatReels.placeholder(Source.DIRECT, 1));
+        SettingsContextRule.withoutContext(() -> assertTrue("no context", ChatReels.placeholder(CHAT, 1)));
+        assertFalse("back on", ChatReels.placeholder(CHAT, 1));
     }
 
     /** A message as Instagram hands it: equal to another tap's, never the same object. */
@@ -553,28 +742,89 @@ public class ChatReelsTest {
      */
     @Test
     public void aChatWithABlendGoesThroughItsOwnReelsFirst() {
-        assertTrue("a chat with an id", ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128"));
-        assertFalse("a search's viewer", ChatReels.blendAfterChat(Source.DIRECT_SEARCH, "340282366841710300949128"));
-        assertFalse("the Reels tab", ChatReels.blendAfterChat(Source.CLIPS_TAB, "340282366841710300949128"));
-        assertFalse("no source", ChatReels.blendAfterChat(null, "340282366841710300949128"));
-        assertFalse("not an enum", ChatReels.blendAfterChat("DIRECT", "340282366841710300949128"));
+        assertTrue("a chat with an id", ChatReels.blendAfterChat(Source.DIRECT, THREAD));
+        assertFalse("a search's viewer", ChatReels.blendAfterChat(Source.DIRECT_SEARCH, THREAD));
+        assertFalse("the Reels tab", ChatReels.blendAfterChat(Source.CLIPS_TAB, THREAD));
+        assertFalse("no source", ChatReels.blendAfterChat(null, THREAD));
+        assertFalse("not an enum", ChatReels.blendAfterChat("DIRECT", THREAD));
         assertFalse("no id", ChatReels.blendAfterChat(Source.DIRECT, null));
         assertFalse("an empty id", ChatReels.blendAfterChat(Source.DIRECT, ""));
         assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
 
         Settings.SWIPE_CHAT_REELS.save(false);
-        assertFalse("off", ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128"));
+        assertFalse("off", ChatReels.blendAfterChat(Source.DIRECT, THREAD));
         Settings.SWIPE_CHAT_REELS.save(true);
 
         BaseSettings.PAUSED.save(true);
         PauseForTests.pause(HushgramPause.Reason.SWITCH);
-        assertFalse("paused", ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128"));
+        assertFalse("paused", ChatReels.blendAfterChat(Source.DIRECT, THREAD));
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
 
         SettingsContextRule.withoutContext(() ->
-                assertFalse("no context", ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128")));
-        assertTrue("back on", ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128"));
+                assertFalse("no context", ChatReels.blendAfterChat(Source.DIRECT, THREAD)));
+        assertTrue("back on", ChatReels.blendAfterChat(Source.DIRECT, THREAD));
+    }
+
+    /**
+     * Once Instagram has loaded a chat's Blend, a reel tapped in that chat opens as the Blend's, still
+     * holding the chat (#804). It goes through the chat's own reels first too: yes for the Blend's
+     * viewer with the chat's id, no without one or with the switch off, so a Blend opened anywhere else
+     * stays Instagram's.
+     */
+    @Test
+    public void aReelTappedInAChatWhoseBlendLoadedStillGoesThroughTheChatsReelsFirst() {
+        assertTrue("a Blend's viewer holding the chat", ChatReels.blendAfterChat(Source.BLEND, THREAD));
+        assertFalse("a Blend's viewer without a chat", ChatReels.blendAfterChat(Source.BLEND, null));
+        assertFalse("an empty id", ChatReels.blendAfterChat(Source.BLEND, ""));
+        assertFalse("not an enum", ChatReels.blendAfterChat("BLEND", THREAD));
+
+        Settings.SWIPE_CHAT_REELS.save(false);
+        assertFalse("off", ChatReels.blendAfterChat(Source.BLEND, THREAD));
+        Settings.SWIPE_CHAT_REELS.save(true);
+    }
+
+    /**
+     * Once Instagram has loaded a chat's Blend, a reel tapped in that chat opens as the Blend's, still
+     * holding the chat, and everything keyed on a chat's viewer reads it as the chat's (#804): its
+     * cached reels, pull down and loading placeholder stop after the chat's reels with the stop on, and
+     * its pages leave out the reels you sent. A Blend opened anywhere else holds no chat and stays
+     * Instagram's, as does a chat's viewer holding none.
+     */
+    @Test
+    public void aReelTappedInAChatThatOpenedAsItsBlendIsStillTheChatsViewer() {
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        Settings.ONLY_RECEIVED_CHAT_REELS.save(true);
+        ChatReels.rememberSent("m1", "a1");
+        List<String> items = Arrays.asList("m0", "m1", "m2");
+
+        assertTrue("a chat's viewer, as before", ChatReels.stopCached(CHAT));
+        assertTrue("the chat's Blend's viewer skips the cached reel", ChatReels.stopCached(CHATS_BLEND));
+        assertFalse("and doesn't refresh", ChatReels.refresh(CHATS_BLEND));
+        assertFalse("and puts no placeholder after its reels", ChatReels.placeholder(CHATS_BLEND, 1));
+        assertEquals("and leaves out the reel you sent", Arrays.asList("m0", "m2"), page(CHATS_BLEND, "m0", "m1", "m2"));
+
+        assertFalse("a Blend opened outside a chat keeps its cached reel", ChatReels.stopCached(BLEND));
+        assertTrue("and refreshes", ChatReels.refresh(BLEND));
+        assertTrue("and keeps its placeholder", ChatReels.placeholder(BLEND, 1));
+        assertSame("and its pages", items, ChatReels.leaveOutSent(items, BLEND, String::valueOf));
+
+        assertFalse("a chat's source holding no chat", ChatReels.stopCached(NO_CHAT));
+        assertSame(items, ChatReels.leaveOutSent(items, NO_CHAT, String::valueOf));
+        assertTrue(HookStatus.missing(FamilyNames.CHAT_REELS).toString(), HookStatus.missing(FamilyNames.CHAT_REELS).isEmpty());
+    }
+
+    /** A config the patch's bridges can't read is no chat's viewer, and the page and cached reel stand. */
+    @Test
+    public void aConfigThatCantBeReadIsNoChatsViewer() {
+        Settings.STOP_AFTER_CHAT_REELS.save(true);
+        ViewerChat.readConfigsWith(config -> {
+            throw new ClassCastException("not a config");
+        }, config -> THREAD);
+        assertFalse(ChatReels.stopCached(CHAT));
+        assertTrue(ChatReels.refresh(CHAT));
+        ViewerConfigs.reset();
+        assertFalse("the stubs answer nothing", ChatReels.stopCached(CHAT));
     }
 
     /** The viewer a shared comment's tap opens keeps Instagram's Blend, as it keeps Instagram's chain answer (#662). */
@@ -582,7 +832,7 @@ public class ChatReelsTest {
     public void aSharedCommentsViewerKeepsInstagramsBlend() {
         Robolectric.buildActivity(Activity.class).setup();
         ChatReels.commentTapped();
-        assertFalse(ChatReels.blendAfterChat(Source.DIRECT, "340282366841710300949128"));
+        assertFalse(ChatReels.blendAfterChat(Source.DIRECT, THREAD));
     }
 
     /** A comment's tap that opens nothing within the wait lets go, and the next viewer chains as before. */

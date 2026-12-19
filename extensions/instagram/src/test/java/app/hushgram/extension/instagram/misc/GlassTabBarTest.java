@@ -95,10 +95,13 @@ public class GlassTabBarTest {
         Settings.GLASS_TAB_BAR_SLIDE.resetToDefault();
         Settings.GLASS_TAB_BAR_LIQUID.resetToDefault();
         Settings.GLASS_TAB_BAR_KEEP_SIZE.resetToDefault();
+        Settings.GLASS_TAB_BAR_SEARCH_IN_PILL.resetToDefault();
         Settings.GLASS_TAB_BAR_HOLD_LENS.resetToDefault();
         Settings.GLASS_TAB_BAR_SHRINK_ON_SCROLL.resetToDefault();
         Settings.GLASS_TAB_BAR_MATERIAL.resetToDefault();
         Settings.GLASS_TAB_BAR_REFRACT.resetToDefault();
+        Settings.GLASS_TAB_BAR_TINT.resetToDefault();
+        Settings.GLASS_TAB_BAR_TINT_CUSTOM.resetToDefault();
         GlassTabBar.animationsOnForTests = null;
         BaseSettings.PAUSED.save(false);
         PauseForTests.resume();
@@ -757,6 +760,54 @@ public class GlassTabBarTest {
         }
     }
 
+    /**
+     * #835: back on Home from Messages, Instagram puts Home's screen back with a bottom margin as tall as
+     * its own bar. Under a floating pill the screen runs to the bottom edge, and the margin went to 0 in
+     * that frame's look, but the frame was drawn first with the old layout: the feed stopped at the bar's
+     * top with black under the pill for a frame. That frame waits for the new layout now. A frame where
+     * nothing moved still draws.
+     */
+    @Test
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void aScreenBackWithTheBarsMarginWaitsForItsNewLayout() {
+        GlassTabBar.resetForTests();
+        int contentId = 0x7f0b0130;
+        Map<String, Integer> ids = ReflectionHelpers.getStaticField(GlassTabBar.class, "IDS");
+        Integer previous;
+        synchronized (ids) { previous = ids.put(GlassTabBar.CONTENT, contentId); }
+        try (GlassHost host = new GlassHost(Color.BLACK, true, GlassHeight.STANDARD, false, false)) {
+            int barHeight = host.bar.getLayoutParams().height;
+            FrameLayout content = new FrameLayout(host.activity);
+            content.setId(contentId);
+            host.root.addView(content, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            View messages = withMargin(new View(host.activity), barHeight);
+            content.addView(messages);
+            host.controller.pause().resume();
+            host.frame();
+            host.frame();
+            assertEquals("Messages runs to the bottom edge", 0, margin(messages));
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200));
+            assertFalse("nothing moved, so the frame draws", host.bar.getViewTreeObserver().dispatchOnPreDraw());
+
+            content.removeView(messages);
+            View home = withMargin(new View(host.activity), barHeight);
+            content.addView(home);
+            // The next frame's pre-draw, before the window's own pass gets to it.
+            boolean held = host.bar.getViewTreeObserver().dispatchOnPreDraw();
+            assertEquals("Home runs to the bottom edge", 0, margin(home));
+            assertTrue("the frame Home came back in waits for its new layout", held);
+            host.layout();
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200));
+            assertFalse("the next frame draws", host.bar.getViewTreeObserver().dispatchOnPreDraw());
+        } finally {
+            synchronized (ids) {
+                if (previous == null) ids.remove(GlassTabBar.CONTENT);
+                else ids.put(GlassTabBar.CONTENT, previous);
+            }
+        }
+    }
+
     /** FullScreenBars starts and ends with nothing offered, taken or kept, telling the patch's listeners. */
     private static void resetFullScreenHeights() throws Exception {
         Class<?> teller = Class.forName("app.hushgram.extension.instagram.reels.FullScreenBars$Teller");
@@ -874,6 +925,145 @@ public class GlassTabBarTest {
             String report = String.join("\n", HookStatus.report());
             assertTrue(report, report.contains(GlassTabBar.COUNT_SHEETS_LIFTED));
         } finally {
+            synchronized (ids) {
+                if (previousHolder == null) ids.remove(GlassTabBar.SHEET_HOLDER);
+                else ids.put(GlassTabBar.SHEET_HOLDER, previousHolder);
+                if (previousDimmer == null) ids.remove(GlassTabBar.SHEET_DIMMER);
+                else ids.put(GlassTabBar.SHEET_DIMMER, previousDimmer);
+            }
+        }
+    }
+
+    /**
+     * #906: a sheet the floating pill keeps above the navigation bar stopped there with its background, and
+     * the screen under it showed through the navigation bar. The room under it is now painted in the sheet's
+     * color on the window's overlay, from where the holder cuts the sheet off, and the strip goes with the
+     * sheet. A button in the middle of the sheet's bottom doesn't change the color, a sheet with no opaque
+     * bottom gets no strip, a sheet taller than the holder, as the share sheet is, gets one from the
+     * holder's bottom in the color it shows there, and a paused HushGram gives no room and so no strip.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void theRoomUnderASheetOverTheFloatingPillIsPaintedInTheSheetsColor() {
+        GlassTabBar.resetForTests();
+        HookStatus.clear();
+        int holderId = 0x7f0b0122;
+        int dimmerId = 0x7f0b0124;
+        int full = ViewGroup.LayoutParams.MATCH_PARENT;
+        Map<String, Integer> ids = ReflectionHelpers.getStaticField(GlassTabBar.class, "IDS");
+        Integer previousHolder;
+        Integer previousDimmer;
+        synchronized (ids) {
+            previousHolder = ids.put(GlassTabBar.SHEET_HOLDER, holderId);
+            previousDimmer = ids.put(GlassTabBar.SHEET_DIMMER, dimmerId);
+        }
+        try (GlassHost host = new GlassHost(Color.WHITE, true, GlassHeight.STANDARD, false, false)) {
+            int nav = host.dp(24);
+            host.controller.pause().resume();
+            host.frame();
+            assertEquals(0, GlassTabBar.navBarHeight(nav));
+            host.frame();
+
+            FrameLayout sheets = new FrameLayout(host.activity);
+            View dimmer = new View(host.activity);
+            dimmer.setId(dimmerId);
+            dimmer.setBackgroundColor(0x66000000);
+            sheets.addView(dimmer, new FrameLayout.LayoutParams(full, full));
+            FrameLayout holder = new FrameLayout(host.activity);
+            holder.setId(holderId);
+            sheets.addView(holder, new FrameLayout.LayoutParams(full, full));
+            host.root.addView(sheets, new FrameLayout.LayoutParams(full, full));
+            for (int i = 0; i < 4; i++) host.frame();
+            assertEquals("the holder stops above the navigation bar", nav, bottomMargin(holder));
+            SheetFoot foot = ReflectionHelpers.getField(host.glass(), "sheetFoot");
+            assertNull("no sheet yet, no strip", foot.shown());
+
+            int color = 0xff262626;
+            FrameLayout sheet = new FrameLayout(host.activity);
+            sheet.setBackgroundColor(color);
+            View button = new View(host.activity);
+            button.setBackgroundColor(0xff0095f6);
+            sheet.addView(button, new FrameLayout.LayoutParams(host.dp(60), host.dp(20), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+            holder.addView(sheet, new FrameLayout.LayoutParams(full, host.dp(60), Gravity.BOTTOM));
+            host.frame();
+            host.frame();
+            Rect strip = foot.shown();
+            assertNotNull("a sheet came up on the room, and the room is painted", strip);
+            int[] at = new int[2];
+            sheets.getLocationInWindow(at);
+            int bottom = at[1] + sheets.getHeight();
+            assertEquals("from the sheet's bottom", bottom - nav, strip.top);
+            assertEquals("down to the foot", bottom, strip.bottom);
+            assertEquals(at[0], strip.left);
+            assertEquals(at[0] + sheets.getWidth(), strip.right);
+            assertEquals("in the sheet's color, not the button's at the middle", color, foot.strip.getColor());
+            View decor = host.activity.getWindow().getDecorView();
+            Bitmap shot = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+            decor.draw(new Canvas(shot));
+            assertEquals("the window shows the sheet's color under the sheet", color, shot.getPixel(strip.left + 5, strip.bottom - 2));
+            assertEquals(color, shot.getPixel(strip.centerX(), strip.top + 1));
+
+            sheet.setTranslationY(host.dp(10));
+            host.frame();
+            strip = foot.shown();
+            assertNotNull("a sliding sheet keeps its strip", strip);
+            assertEquals("from the holder's bottom, where the holder cuts the sheet off", bottom - nav, strip.top);
+            assertEquals(bottom, strip.bottom);
+            sheet.setTranslationY(host.dp(60));
+            host.frame();
+            assertNull("a sheet slid out of the holder leaves nothing to cover", foot.shown());
+            sheet.setTranslationY(0f);
+            host.frame();
+            assertNotNull(foot.shown());
+
+            holder.removeView(sheet);
+            host.frame();
+            assertNull("the sheet went, and its strip with it", foot.shown());
+            View clear = new View(host.activity);
+            holder.addView(clear, new FrameLayout.LayoutParams(full, host.dp(60), Gravity.BOTTOM));
+            for (int i = 0; i < SheetFoot.LOOKS + 2; i++) host.frame();
+            assertNull("a see-through sheet gets no strip", foot.shown());
+            holder.removeView(clear);
+            holder.addView(sheet, new FrameLayout.LayoutParams(full, host.dp(60), Gravity.BOTTOM));
+            host.frame();
+            host.frame();
+            assertNotNull(foot.shown());
+
+            // The share sheet is taller than the holder and slides up inside it, so its own bottom is
+            // off the screen. Its strip runs from the holder's bottom, in the color it shows there.
+            holder.removeView(sheet);
+            host.frame();
+            int shareColor = 0xfff0f0fa;
+            FrameLayout share = new FrameLayout(host.activity);
+            share.setBackgroundColor(shareColor);
+            View offScreen = new View(host.activity);
+            offScreen.setBackgroundColor(0xff0095f6);
+            share.addView(offScreen, new FrameLayout.LayoutParams(full, host.dp(40), Gravity.BOTTOM));
+            share.setTranslationY(host.dp(20));
+            holder.addView(share, new FrameLayout.LayoutParams(full, host.dp(2000), Gravity.TOP));
+            host.frame();
+            host.frame();
+            strip = foot.shown();
+            assertNotNull("a sheet taller than the holder gets its strip", strip);
+            sheets.getLocationInWindow(at);
+            bottom = at[1] + sheets.getHeight();
+            assertEquals("from the holder's bottom", bottom - nav, strip.top);
+            assertEquals("down to the foot", bottom, strip.bottom);
+            assertEquals("in the color the sheet shows there, not its own bottom's off the screen", shareColor, foot.strip.getColor());
+            share.setTranslationY(host.dp(2000));
+            host.frame();
+            assertNull("slid below the holder, it leaves nothing to cover", foot.shown());
+
+            String report = String.join("\n", HookStatus.report());
+            assertTrue(report, report.contains(SheetFoot.COUNT_PAINTED));
+
+            PauseForTests.pause(HushgramPause.Reason.SWITCH);
+            host.frame();
+            host.frame();
+            assertNull("a paused HushGram gives the sheet no room, so no strip", foot.shown());
+        } finally {
+            PauseForTests.resume();
             synchronized (ids) {
                 if (previousHolder == null) ids.remove(GlassTabBar.SHEET_HOLDER);
                 else ids.put(GlassTabBar.SHEET_HOLDER, previousHolder);
@@ -1516,6 +1706,97 @@ public class GlassTabBarTest {
     }
 
     /**
+     * #843: Instagram's floating tab bar pads itself 20 dp each side (16 dp plus 4), so with the liquid look
+     * Search's circle at the pill's end sits in that padding. Its whole icon still shows there, where a bar
+     * clipping its tabs to its padding cut off everything past the padding's edge, and the other tabs spread
+     * over the pill beside it, as far in from its one end as from the other. Right to left too.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void searchsCircleShowsItsWholeIconOnInstagramsPaddedBar() throws Exception {
+        GlassTabBar.animationsOnForTests = false;
+        for (boolean rtl : new boolean[]{false, true}) {
+            try (GlassHost host = new GlassHost(Color.BLACK, true, GlassHeight.STANDARD, rtl, false)) {
+                host.nameSearch(1);
+                int instagrams = host.dp(20);
+                host.bar.setPadding(instagrams, 0, instagrams, 0);
+                Settings.GLASS_TAB_BAR_LIQUID.save(true);
+                assertTrue(host.bar.getChildAt(0).performClick());
+                GlassTabBar.apply(host.activity);
+                host.frame();
+                host.frame();
+                String where = rtl ? "rtl" : "ltr";
+                Object glass = host.glass();
+                RectF holder = new RectF(ReflectionHelpers.<RectF>getField(glass, "holder"));
+                RectF circle = new RectF(ReflectionHelpers.<RectF>getField(glass, "circle"));
+                assertFalse(where, circle.isEmpty());
+                View search = host.bar.getChildAt(1);
+                assertEquals(where + ": Search sits in its circle", circle.centerX(), shownMiddle(search), 1f);
+
+                // Every pixel of Search's icon, the tab drawn on its own with the icon and without it, that falls
+                // inside its circle has to change on the whole screen too when the icon goes.
+                ImageView icon = (ImageView) search;
+                RectF inside = new RectF(circle);
+                inside.inset(host.dp(3), host.dp(3));
+                int expected = 0;
+                int shown = 0;
+                try (Pixels alone = new Pixels(search.getWidth(), search.getHeight());
+                     Pixels aloneBare = new Pixels(search.getWidth(), search.getHeight());
+                     Pixels screen = new Pixels(host.root.getWidth(), host.root.getHeight());
+                     Pixels screenBare = new Pixels(host.root.getWidth(), host.root.getHeight())) {
+                    drawOn(search, alone);
+                    drawOn(host.root, screen);
+                    icon.setImageAlpha(0);
+                    drawOn(search, aloneBare);
+                    drawOn(host.root, screenBare);
+                    icon.setImageAlpha(255);
+                    float dx = host.bar.getLeft() + search.getLeft() + search.getTranslationX();
+                    float dy = host.bar.getTop() + search.getTop() + search.getTranslationY();
+                    for (int y = 0; y < alone.bitmap.getHeight(); y++) {
+                        for (int x = 0; x < alone.bitmap.getWidth(); x++) {
+                            if (apart(alone.bitmap.getPixel(x, y), aloneBare.bitmap.getPixel(x, y)) < 120) continue;
+                            float barX = search.getLeft() + search.getTranslationX() + x;
+                            float barY = search.getTop() + search.getTranslationY() + y;
+                            if (!inside.contains(barX, barY)) continue;
+                            expected++;
+                            int screenX = Math.round(dx + x);
+                            int screenY = Math.round(dy + y);
+                            if (apart(screen.bitmap.getPixel(screenX, screenY), screenBare.bitmap.getPixel(screenX, screenY)) >= 30) shown++;
+                        }
+                    }
+                }
+                assertTrue(where + ": the icon is there to check, " + expected + " px in " + inside + " from a tab at "
+                        + (search.getLeft() + search.getTranslationX()) + "," + search.getTop() + " " + search.getWidth()
+                        + "x" + search.getHeight(), expected > 100);
+                assertTrue(where + ": Search's whole icon shows in its circle, " + shown + " of " + expected + " px",
+                        shown >= expected * 0.97f);
+
+                java.util.List<View> others = new java.util.ArrayList<>();
+                for (int i : new int[]{0, 2, 3, 4}) others.add(host.bar.getChildAt(i));
+                others.sort((one, other) -> Integer.compare(one.getLeft(), other.getLeft()));
+                float first = shownMiddle(others.get(0)) - holder.left;
+                float last = holder.right - shownMiddle(others.get(others.size() - 1));
+                assertEquals(where + ": the tabs sit in the pill's middle, " + first + " in from one end and "
+                        + last + " from the other", first, last, 2f);
+                host.capture("liquid-padded-" + where);
+            }
+        }
+    }
+
+    /** Draws [view] on its own onto [pixels], over black. */
+    private static void drawOn(View view, Pixels pixels) {
+        pixels.bitmap.eraseColor(Color.BLACK);
+        view.draw(new Canvas(pixels.bitmap));
+    }
+
+    /** How far apart two colors are: the sum of their channels' differences. */
+    private static int apart(int one, int other) {
+        return Math.abs(Color.red(one) - Color.red(other)) + Math.abs(Color.green(one) - Color.green(other))
+                + Math.abs(Color.blue(one) - Color.blue(other));
+    }
+
+    /**
      * #65: the compact row keeps the tab you're on, in a circle at the pill's start, and Search in its circle. The
      * other tabs fade and take no touches, the middle shows what's behind, and a slide can't start there. Grown
      * back, every tab is where it was. With Search open there's nothing to shrink to.
@@ -1576,6 +1857,220 @@ public class GlassTabBarTest {
                 host.frame();
                 assertFalse(where + ": Search open, nothing to shrink to", shrinker.shrink(true, false));
             }
+        }
+    }
+
+    /**
+     * #875: with Keep Search in the pill on, the liquid look leaves Search in the round pill with the other tabs,
+     * every tab where Instagram put it and no circle beside the pill, so the pill's end shows no gap. The compact
+     * row shrinks to a circle round the tab you're on, Search included, with the rest faded and out of a touch's
+     * reach, and grown back every tab is where it was. Right to left too.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void keepSearchInThePillLeavesNoCircleAndTheCompactRowShrinksRoundSearch() throws Exception {
+        GlassTabBar.animationsOnForTests = false;
+        for (boolean rtl : new boolean[]{false, true}) {
+            try (GlassHost host = new GlassHost(Color.BLACK, true, GlassHeight.STANDARD, rtl, false)) {
+                host.nameSearch(1);
+                Settings.GLASS_TAB_BAR_LIQUID.save(true);
+                Settings.GLASS_TAB_BAR_SEARCH_IN_PILL.save(true);
+                View search = host.bar.getChildAt(1);
+                assertTrue(host.bar.getChildAt(0).performClick());
+                GlassTabBar.apply(host.activity);
+                host.frame();
+                host.frame();
+                String where = rtl ? "rtl" : "ltr";
+                Object glass = host.glass();
+                RectF holder = new RectF(ReflectionHelpers.<RectF>getField(glass, "holder"));
+                RectF circle = new RectF(ReflectionHelpers.<RectF>getField(glass, "circle"));
+                RectF whole = new RectF(ReflectionHelpers.<RectF>getField(glass, "whole"));
+                assertTrue(where + ": Search has no circle", circle.isEmpty());
+                assertEquals(where + ": the pill holds every tab", whole, holder);
+                float[] spread = new float[host.bar.getChildCount()];
+                for (int i = 0; i < spread.length; i++) {
+                    View tab = host.bar.getChildAt(i);
+                    spread[i] = shownMiddle(tab);
+                    assertEquals(where + ": tab " + i + " where Instagram put it", 0f, tab.getTranslationX(), 0f);
+                    assertTrue(where + ": tab " + i + " sits on the pill", spread[i] > holder.left && spread[i] < holder.right);
+                }
+                RectF apartHolder = new RectF();
+                RectF apartCircle = new RectF();
+                assertTrue(GlassTabBar.splitOffSearch(whole, host.dp(GlassTabBar.SEARCH_GAP_DP), rtl, apartHolder, apartCircle));
+                try (Pixels pixels = host.background()) {
+                    int y = Math.round(holder.centerY());
+                    // Where the gap before Search's circle would be, there's pill now.
+                    int gap = Math.round(rtl ? (apartCircle.right + apartHolder.left) / 2f : (apartHolder.right + apartCircle.left) / 2f);
+                    assertTrue(where + ": the pill runs on past where the gap was", Color.alpha(pixels.bitmap.getPixel(gap, y)) > 200);
+                }
+                host.capture("liquid-search-in-pill-" + where);
+
+                assertTrue(search.performClick());
+                host.frame();
+                GlassScrollHide.Shrinker shrinker = (GlassScrollHide.Shrinker) glass;
+                assertTrue(where + ": Search open, the compact row still comes", shrinker.shrink(true, false));
+                host.frame();
+                float size = holder.height();
+                float start = rtl ? holder.right - size / 2f : holder.left + size / 2f;
+                assertEquals(where + ": Search sits in the circle at the start", start, shownMiddle(search), 1f);
+                for (int i : new int[]{0, 2, 3, 4}) {
+                    View tab = host.bar.getChildAt(i);
+                    assertEquals(where + ": tab " + i + " faded", 0f, tab.getAlpha(), 0f);
+                    assertEquals(where + ": tab " + i + " takes no touch", View.INVISIBLE, tab.getVisibility());
+                }
+                try (Pixels pixels = host.background()) {
+                    int y = Math.round(holder.centerY());
+                    assertEquals(where + ": the middle shows what's behind", 0,
+                            Color.alpha(pixels.bitmap.getPixel(Math.round(holder.centerX()), y)));
+                    assertTrue(where + ": Search's circle is drawn", Color.alpha(pixels.bitmap.getPixel(Math.round(start), y)) > 200);
+                }
+                host.capture("liquid-search-in-pill-compact-" + where);
+
+                assertTrue(shrinker.shrink(false, false));
+                host.frame();
+                for (int i = 0; i < spread.length; i++) {
+                    View tab = host.bar.getChildAt(i);
+                    assertEquals(where + ": tab " + i + " back in place", spread[i], shownMiddle(tab), 1f);
+                    assertEquals(1f, tab.getAlpha(), 0f);
+                    assertEquals(View.VISIBLE, tab.getVisibility());
+                }
+            }
+        }
+    }
+
+    /**
+     * #875: Tint color tints the glass. Light, dark and AMOLED black whatever the bar's shade, the phone's Material
+     * You accent (a deep tone of it over a dark bar, a pale one over a light), a typed custom color, and the bar's own
+     * for Instagram's colors and for Custom with nothing typed. AMOLED black is solid, with no sheen. A pick shows on
+     * the next draw, with no restart, on the standard pill and the liquid one, and paused the glass is Instagram's.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 33, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void eachTintColorsTheGlassAtOnce() throws Exception {
+        GlassTabBar.animationsOnForTests = false;
+        for (boolean liquid : new boolean[]{false, true}) {
+            for (int base : new int[]{Color.BLACK, Color.WHITE}) {
+                try (GlassHost host = new GlassHost(base, true, GlassHeight.STANDARD, false, false)) {
+                    Settings.GLASS_TAB_BAR_LIQUID.save(liquid);
+                    GlassTabBar.apply(host.activity);
+                    host.frame();
+                    int accent = host.activity.getColor(base == Color.BLACK
+                            ? android.R.color.system_accent1_700 : android.R.color.system_accent1_200) | 0xff000000;
+                    Object[][] cases = {
+                            {GlassTint.INSTAGRAM, "", base},
+                            {GlassTint.LIGHT, "", Color.WHITE},
+                            {GlassTint.DARK, "", 0xff1c1c1e},
+                            {GlassTint.AMOLED, "", Color.BLACK},
+                            {GlassTint.WALLPAPER, "", accent},
+                            {GlassTint.CUSTOM, "#4A6B82", 0xff4a6b82},
+                            {GlassTint.CUSTOM, "", base},
+                    };
+                    for (Object[] each : cases) {
+                        GlassTint tint = (GlassTint) each[0];
+                        Settings.GLASS_TAB_BAR_TINT.save(tint);
+                        Settings.GLASS_TAB_BAR_TINT_CUSTOM.save((String) each[1]);
+                        String what = (liquid ? "liquid " : "standard ") + Integer.toHexString(base) + " " + tint + " " + each[1];
+                        int expected = tint == GlassTint.AMOLED ? Color.BLACK : GlassTabBar.tint((int) each[2], false, 1f);
+                        assertNear(what, expected, lowInThePill(host));
+                        if (tint != GlassTint.INSTAGRAM && !(tint == GlassTint.CUSTOM && "".equals(each[1]))) {
+                            host.capture("tint-" + (liquid ? "liquid-" : "") + (base == Color.BLACK ? "dark-" : "light-")
+                                    + tint.name().toLowerCase(java.util.Locale.ROOT));
+                        }
+                    }
+                    Settings.GLASS_TAB_BAR_TINT.save(base == Color.BLACK ? GlassTint.LIGHT : GlassTint.DARK);
+                    BaseSettings.PAUSED.save(true);
+                    PauseForTests.pause(HushgramPause.Reason.SWITCH);
+                    assertNear("paused, Instagram's glass", GlassTabBar.tint(base, false, 1f), lowInThePill(host));
+                    BaseSettings.PAUSED.save(false);
+                    PauseForTests.resume();
+                }
+            }
+        }
+        Settings.GLASS_TAB_BAR.save(true);
+        Settings.GLASS_TAB_BAR_LIQUID.save(false);
+        Settings.GLASS_TAB_BAR_MATERIAL.save(true);
+        Settings.GLASS_TAB_BAR_TINT.save(GlassTint.LIGHT);
+        assertFalse("the Material look draws in its own colors", Settings.GLASS_TAB_BAR_TINT.isAvailable());
+        Settings.GLASS_TAB_BAR_LIQUID.save(true);
+        assertTrue("the liquid look wins over it", Settings.GLASS_TAB_BAR_TINT.isAvailable());
+        assertFalse(Settings.GLASS_TAB_BAR_TINT.rebootApp);
+        assertFalse(Settings.GLASS_TAB_BAR_TINT_CUSTOM.rebootApp);
+        assertEquals(GlassTint.INSTAGRAM, Settings.GLASS_TAB_BAR_TINT.defaultValue);
+    }
+
+    /** The pill's color low in its middle, where the sheen has faded and no tab is selected to put the capsule there. */
+    private static int lowInThePill(GlassHost host) {
+        try (Pixels pixels = host.background()) {
+            RectF drawn = ReflectionHelpers.getField(host.bar.getBackground(), "rect");
+            return pixels.bitmap.getPixel(Math.round(drawn.centerX()), Math.round(drawn.bottom) - host.dp(5));
+        }
+    }
+
+    private static void assertNear(String what, int expected, int actual) {
+        String message = what + ": wanted " + Integer.toHexString(expected) + ", drew " + Integer.toHexString(actual);
+        assertEquals(message, Color.alpha(expected), Color.alpha(actual), 12);
+        assertEquals(message, Color.red(expected), Color.red(actual), 12);
+        assertEquals(message, Color.green(expected), Color.green(actual), 12);
+        assertEquals(message, Color.blue(expected), Color.blue(actual), 12);
+    }
+
+    /**
+     * #875: where a tint makes the glass the other shade from the bar Instagram colored the tab icons for, the icons
+     * turn the shade that reads on it, Instagram's near black on light glass over a dark bar and white on dark glass
+     * over a light bar, each through a layer of its own. Glass of the bar's own shade leaves them as Instagram drew
+     * them, and Instagram's colors or a pause gives them their own look back.
+     */
+    @Test
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void aTintOfTheOtherShadeRecolorsTheTabIconsUntilItsPutBack() throws Exception {
+        GlassTabBar.animationsOnForTests = false;
+        for (int base : new int[]{Color.BLACK, Color.WHITE}) {
+            try (GlassHost host = new GlassHost(base, true, GlassHeight.STANDARD, false, false)) {
+                host.nameIcons();
+                GlassTint other = base == Color.BLACK ? GlassTint.LIGHT : GlassTint.AMOLED;
+                GlassTint same = base == Color.BLACK ? GlassTint.DARK : GlassTint.LIGHT;
+                int wanted = base == Color.BLACK ? 0xff0c1014 : Color.WHITE;
+                String where = base == Color.BLACK ? "dark bar" : "light bar";
+                Settings.GLASS_TAB_BAR_TINT.save(other);
+                GlassTabBar.apply(host.activity);
+                host.frame();
+                assertIcons(where + ", " + other, host, wanted);
+                Settings.GLASS_TAB_BAR_TINT.save(same);
+                host.frame();
+                assertIcons(where + ", " + same, host, 0);
+                Settings.GLASS_TAB_BAR_TINT.save(other);
+                host.frame();
+                assertIcons(where + ", " + other + " again", host, wanted);
+                BaseSettings.PAUSED.save(true);
+                PauseForTests.pause(HushgramPause.Reason.SWITCH);
+                host.frame();
+                assertIcons(where + ", paused", host, 0);
+                BaseSettings.PAUSED.save(false);
+                PauseForTests.resume();
+                host.frame();
+                assertIcons(where + ", resumed", host, wanted);
+                Settings.GLASS_TAB_BAR_TINT.save(GlassTint.INSTAGRAM);
+                host.frame();
+                assertIcons(where + ", Instagram's colors", host, 0);
+            }
+        }
+    }
+
+    /** Every tab icon drawn in [color] through a layer of its own, or for 0 with no layer, as Instagram left it. */
+    private static void assertIcons(String what, GlassHost host, int color) {
+        for (int i = 0; i < host.bar.getChildCount(); i++) {
+            View icon = host.bar.getChildAt(i);
+            Paint layer = ReflectionHelpers.getField(icon, "mLayerPaint");
+            if (color == 0) {
+                assertEquals(what + ": icon " + i + " has no layer", View.LAYER_TYPE_NONE, icon.getLayerType());
+                assertTrue(what + ": icon " + i + " keeps its own colors", layer == null || layer.getColorFilter() == null);
+                continue;
+            }
+            assertEquals(what + ": icon " + i + " drawn through a layer", View.LAYER_TYPE_HARDWARE, icon.getLayerType());
+            assertTrue(what + ": icon " + i + " recolored", layer != null && layer.getColorFilter() instanceof android.graphics.PorterDuffColorFilter);
+            assertEquals(what + ": icon " + i + " color", color, (int) ReflectionHelpers.<Integer>getField(layer.getColorFilter(), "mColor"));
         }
     }
 
@@ -1717,8 +2212,11 @@ public class GlassTabBarTest {
     private static final class GlassHost implements AutoCloseable {
         private static final int BAR_ID = 0x7f0b0120;
         private static final int SEARCH_ID = 0x7f0b0121;
+        private static final int ICON_ID = 0x7f0b0122;
         private Integer previousSearchId;
         private boolean searchNamed;
+        private Integer previousIconId;
+        private boolean iconsNamed;
         final ActivityController<Activity> controller;
         final Activity activity;
         final FrameLayout root;
@@ -1743,10 +2241,13 @@ public class GlassTabBarTest {
             Settings.GLASS_TAB_BAR_SLIDE.save(false);
             Settings.GLASS_TAB_BAR_LIQUID.save(false);
             Settings.GLASS_TAB_BAR_KEEP_SIZE.save(false);
+            Settings.GLASS_TAB_BAR_SEARCH_IN_PILL.save(false);
             Settings.GLASS_TAB_BAR_HOLD_LENS.save(false);
             Settings.GLASS_TAB_BAR_SHRINK_ON_SCROLL.save(false);
             Settings.GLASS_TAB_BAR_MATERIAL.save(false);
             Settings.GLASS_TAB_BAR_REFRACT.save(false);
+            Settings.GLASS_TAB_BAR_TINT.save(GlassTint.INSTAGRAM);
+            Settings.GLASS_TAB_BAR_TINT_CUSTOM.save("");
             controller = Robolectric.buildActivity(Activity.class).setup();
             activity = controller.get();
             activity.getApplicationInfo().flags |= android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
@@ -1817,6 +2318,16 @@ public class GlassTabBarTest {
             bar.getChildAt(index).setId(SEARCH_ID);
         }
 
+        /** Gives every tab the id Instagram's tab icons have, as a tint looks them up to recolor them (#875). */
+        void nameIcons() {
+            Map<String, Integer> ids = ReflectionHelpers.getStaticField(GlassTabBar.class, "IDS");
+            synchronized (ids) {
+                if (!iconsNamed) previousIconId = ids.put("tab_icon", ICON_ID);
+            }
+            iconsNamed = true;
+            for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setId(ICON_ID);
+        }
+
         /** The glass restyling this host's bar. */
         Object glass() {
             Object held = registry().get(bar);
@@ -1881,6 +2392,8 @@ public class GlassTabBarTest {
                 else ids.put(GlassTabBar.TAB_BAR, previousId);
                 if (searchNamed && previousSearchId == null) ids.remove(GlassTabBar.SEARCH_TAB);
                 else if (searchNamed) ids.put(GlassTabBar.SEARCH_TAB, previousSearchId);
+                if (iconsNamed && previousIconId == null) ids.remove("tab_icon");
+                else if (iconsNamed) ids.put("tab_icon", previousIconId);
             }
             controller.close();
             activity.getApplication().unregisterActivityLifecycleCallbacks(watcher);
@@ -2304,6 +2817,72 @@ public class GlassTabBarTest {
                 glass.hold((first.getLeft() + first.getRight()) / 2f);
                 try (Pixels ignored = host.background()) { }
                 assertEquals("animations off, it grows at once", 1f, (float) ReflectionHelpers.getField(pill, "holdNow"), 0.001f);
+            }
+        }
+    }
+
+    /** #912: a tap's slide grows the lens from nothing to full mid-slide and back, and only inside the slide. */
+    @Test
+    public void aTapsSlideGrowsTheLensAndEasesItBack() {
+        long slide = GlassTabBar.SLIDE_MS;
+        assertEquals("before the slide", 0f, GlassTabBar.tapLens(0), 0f);
+        assertEquals("a clock behind", 0f, GlassTabBar.tapLens(-30), 0f);
+        assertEquals("full mid-slide", 1f, GlassTabBar.tapLens(slide / 2), 0.001f);
+        assertEquals("over", 0f, GlassTabBar.tapLens(slide), 0f);
+        assertEquals("long over", 0f, GlassTabBar.tapLens(GlassTabBar.SPRING_MS), 0f);
+        float last = 0f;
+        for (long t = 10; t <= slide / 2; t += 10) {
+            float now = GlassTabBar.tapLens(t);
+            assertTrue(t + " ms grows", now >= last && now <= 1f);
+            last = now;
+        }
+        for (long t = slide / 2 + 10; t < slide; t += 10) {
+            float now = GlassTabBar.tapLens(t);
+            assertTrue(t + " ms eases back", now <= last && now >= 0f);
+            last = now;
+        }
+    }
+
+    /**
+     * #912: with Glass lens under your finger on, tapping another tab grows the liquid bubble into the lens on its
+     * way there, as big as a held finger grows it, and it lands at its rest size. With the switch off the tap's
+     * slide only swells it by {@link GlassTabBar#BUBBLE_SWELL}, as before.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 29, qualifiers = "en-rUS-w411dp-h891dp-xhdpi")
+    public void aTapGrowsTheBubbleIntoTheLensOnItsWayWithGlassLensUnderYourFinger() {
+        for (boolean on : new boolean[]{true, false}) {
+            GlassTabBar.animationsOnForTests = true;
+            try (GlassHost host = new GlassHost(Color.BLACK, true, GlassHeight.STANDARD, false, false)) {
+                String where = on ? "on" : "off";
+                Settings.GLASS_TAB_BAR_LIQUID.save(true);
+                Settings.GLASS_TAB_BAR_HOLD_LENS.save(on);
+                assertTrue(host.bar.getChildAt(0).performClick());
+                GlassTabBar.apply(host.activity);
+                host.frame();
+                Object pill = host.bar.getBackground();
+                RectF capsule = ReflectionHelpers.getField(pill, "capsule");
+                try (Pixels ignored = host.background()) { }
+                settle(pill, GlassTabBar.SLIDE_MS * 4);
+                try (Pixels ignored = host.background()) { }
+                float rest = capsule.height();
+                assertEquals(where + ": at rest", 0f, (float) ReflectionHelpers.getField(pill, "lensNow"), 0f);
+
+                assertTrue(host.bar.getChildAt(3).performClick());
+                try (Pixels ignored = host.background()) { }
+                settle(pill, GlassTabBar.SLIDE_MS / 2);
+                try (Pixels ignored = host.background()) { }
+                float lens = ReflectionHelpers.getField(pill, "lensNow");
+                float swollen = (1f + GlassTabBar.BUBBLE_SWELL) * (on ? 1f + GlassTabBar.HOLD_SWELL : 1f);
+                assertEquals(where + ": the lens mid-slide", on ? 1f : 0f, lens, 0.01f);
+                assertEquals(where + ": its size mid-slide", rest * swollen, capsule.height(), 1f);
+                assertEquals(where + ": no finger held it", 0f, (float) ReflectionHelpers.getField(pill, "holdNow"), 0f);
+
+                settle(pill, GlassTabBar.SLIDE_MS * 4);
+                try (Pixels ignored = host.background()) { }
+                assertEquals(where + ": eased back", 0f, (float) ReflectionHelpers.getField(pill, "lensNow"), 0f);
+                assertEquals(where + ": landed at its rest size", rest, capsule.height(), 0.5f);
             }
         }
     }
@@ -3197,6 +3776,100 @@ public class GlassTabBarTest {
             assertEquals("after that many misses the surface isn't asked again", 1 + ReelFrames.MOST_MISSES, into.size());
             assertEquals("and the video is read the old way", 1, heldTheMainThread.get());
             assertEquals(Color.BLUE, glass(parent, paths, skipped, reels).getPixel(50, 170));
+        } finally {
+            ReelFrames.source = originalSource;
+            ReelFrames.copier = originalCopier;
+        }
+    }
+
+    /**
+     * #583: a reel still loading gives nothing back, so its first copies missed in a row and the video it
+     * played in was read the old way for good, the blur falling behind on about half the reels until a
+     * scroll let go of it. Its surface is asked again a little later, and a copy that lands puts it back.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = 34)
+    public void aVideoReadTheOldWayHasItsSurfaceAskedAgain() {
+        Context context = RuntimeEnvironment.getApplication();
+        FrameLayout parent = new FrameLayout(context);
+        FrameLayout viewer = new FrameLayout(context);
+        TextureView video = new TextureView(context);
+        viewer.addView(video);
+        parent.addView(viewer);
+        parent.addView(new View(context));
+        parent.layout(0, 0, 100, 200);
+        viewer.layout(0, 0, 100, 200);
+        video.layout(0, 80, 100, 200);
+        Set<View> paths = new HashSet<>();
+        Set<View> skipped = new HashSet<>();
+        assertTrue(GlassTabBar.leaveOut(viewer, parent, paths, skipped));
+        ReelFrames reels = new ReelFrames();
+
+        ReelBlurBars.FrameSource originalSource = ReelFrames.source;
+        ReelFrames.Copier originalCopier = ReelFrames.copier;
+        java.util.List<Bitmap> into = new java.util.ArrayList<>();
+        java.util.List<java.util.function.Consumer<Boolean>> landing = new java.util.ArrayList<>();
+        AtomicInteger heldTheMainThread = new AtomicInteger();
+        ReelFrames.copier = (from, bitmap, done) -> {
+            into.add(bitmap);
+            landing.add(done);
+        };
+        ReelFrames.source = (from, reuse, width, height) -> {
+            heldTheMainThread.incrementAndGet();
+            Bitmap frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            frame.eraseColor(Color.BLUE);
+            return frame;
+        };
+        try {
+            long now = 1000L;
+            for (int miss = 0; miss < ReelFrames.MOST_MISSES; miss++) {
+                reels.copy(viewer, parent, 150, 50, now);
+                assertEquals("still loading, so the surface is asked", 1 + miss, into.size());
+                landing.get(landing.size() - 1).accept(false);
+                now += ReelFrames.COPY_LATER_EVERY_MS;
+            }
+            long lastMiss = now - ReelFrames.COPY_LATER_EVERY_MS;
+            reels.copy(viewer, parent, 150, 50, now);
+            assertEquals("right after the misses it's read the old way", 1, heldTheMainThread.get());
+            assertEquals(ReelFrames.MOST_MISSES, into.size());
+
+            now = lastMiss + ReelFrames.SURFACE_AGAIN_MS;
+            reels.copy(viewer, parent, 150, 50, now);
+            assertEquals("a little later the surface is asked again", ReelFrames.MOST_MISSES + 1, into.size());
+            into.get(into.size() - 1).eraseColor(Color.YELLOW);
+            landing.get(landing.size() - 1).accept(true);
+            assertEquals("the reel's own copy is drawn", Color.YELLOW,
+                    glass(parent, paths, skipped, reels).getPixel(50, 170));
+
+            int held = heldTheMainThread.get();
+            for (int next = 0; next < ReelFrames.MOST_MISSES + 2; next++) {
+                now += ReelFrames.COPY_LATER_EVERY_MS;
+                reels.copy(viewer, parent, 150, 50, now);
+                assertEquals("each recording asks the surface again", ReelFrames.MOST_MISSES + 2 + next, into.size());
+                landing.get(landing.size() - 1).accept(true);
+            }
+            assertEquals("and the main thread is left alone", held, heldTheMainThread.get());
+
+            for (int miss = 0; miss < ReelFrames.MOST_MISSES; miss++) {
+                now += ReelFrames.COPY_LATER_EVERY_MS;
+                reels.copy(viewer, parent, 150, 50, now);
+                landing.get(landing.size() - 1).accept(false);
+            }
+            int asked = into.size();
+            long missedAgain = now;
+            now += ReelFrames.COPY_EVERY_MS;
+            reels.copy(viewer, parent, 150, 50, now);
+            assertEquals("a surface that stops giving copies is read the old way again", held + 1,
+                    heldTheMainThread.get());
+            now = missedAgain + ReelFrames.SURFACE_AGAIN_MS;
+            reels.copy(viewer, parent, 150, 50, now);
+            assertEquals("and asked again later", asked + 1, into.size());
+            landing.get(landing.size() - 1).accept(false);
+            now += ReelFrames.COPY_EVERY_MS;
+            reels.copy(viewer, parent, 150, 50, now);
+            assertEquals("a retry that misses waits again", asked + 1, into.size());
+            assertEquals(held + 2, heldTheMainThread.get());
         } finally {
             ReelFrames.source = originalSource;
             ReelFrames.copier = originalCopier;
@@ -4107,6 +4780,29 @@ public class GlassTabBarTest {
     }
 
     /**
+     * #903: Seek bar right above the gesture line takes the pill's lift and the seek bar's room down to the
+     * navigation bar alone, together, so neither adds to the other's.
+     */
+    @Test
+    public void onTheGestureLineThePillAndTheRoomStopAtTheNavigationBar() {
+        Settings.REEL_SEEK_ON_GESTURE_LINE.save(true);
+        try {
+            int lift = GlassTabBar.intoTheSeekBarsStrip(1600, 1600, 48, 64, 63);
+            assertEquals("past the bar alone", 48, lift);
+            int room = ReflectionHelpers.callStaticMethod(ReelSeekRoom.class, "liftFor",
+                    ReflectionHelpers.ClassParameter.from(int.class, 1600 - lift),
+                    ReflectionHelpers.ClassParameter.from(int.class, 1600),
+                    ReflectionHelpers.ClassParameter.from(int.class, ReelSeekRoom.strip(48, 64, 63)));
+            assertEquals("the room has nothing to add", 0, room);
+            assertEquals("a phone reporting no bar keeps the gesture area", 64,
+                    GlassTabBar.intoTheSeekBarsStrip(1600, 1600, 0, 64, 63));
+        } finally {
+            Settings.REEL_SEEK_ON_GESTURE_LINE.resetToDefault();
+        }
+        assertEquals("off again", 64, GlassTabBar.intoTheSeekBarsStrip(1600, 1600, 48, 64, 63));
+    }
+
+    /**
      * #466, #467: with a Reels auto-hide the reel runs behind the pill, so it keeps one size as the pill
      * slides instead of growing into its slot, and leaves no black band while it's away (#335).
      */
@@ -4273,7 +4969,8 @@ public class GlassTabBarTest {
                 ReflectionHelpers.ClassParameter.from(int.class, 48));
         ReflectionHelpers.callStaticMethod(ReelSeekRoom.class, "along",
                 ReflectionHelpers.ClassParameter.from(View.class, row), ReflectionHelpers.ClassParameter.from(int.class, info));
-        assertEquals("the room lifted the row", -48f, row.getTranslationY(), 0f);
+        float mark = ReflectionHelpers.getStaticField(ReelSeekRoom.class, "MARK");
+        assertEquals("the room lifted the row", mark - 48f, row.getTranslationY(), 0f);
         assertEquals("and scrolled the caption", 48, caption.getScrollY());
         assertFalse("the room's lift is the pill's to take", GlassTabBar.othersTranslation(row, null));
         assertFalse("and so is the caption's scroll", GlassTabBar.othersScroll(caption, null));

@@ -32,6 +32,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 
+import com.instagram.common.ui.widget.reboundviewpager.ReboundViewPager;
 import com.instagram.ui.widget.framelayout.MediaFrameLayout;
 
 import java.util.concurrent.TimeUnit;
@@ -46,6 +47,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.util.ReflectionHelpers;
 
 import app.hushgram.extension.instagram.settings.Settings;
 import app.hushgram.extension.shared.SettingsContextRule;
@@ -293,6 +295,55 @@ public class AmbientLightTest {
         }
     }
 
+    /** With Instagram in the background nothing was copied, but the tick still woke the app every few hundred ms (#341). */
+    @Test
+    public void theTickRestsWhileTheActivityIsStoppedAndComesBackWithIt() {
+        View decor = activity.getWindow().getDecorView();
+        // As Android leaves a stopped activity: its window's decor turned invisible.
+        assertTickRestsWhileHidden(() -> decor.setVisibility(View.INVISIBLE), () -> decor.setVisibility(View.VISIBLE));
+    }
+
+    /** A window the system hid while every view in it still says it shows. */
+    @Test
+    public void theTickRestsWhileTheWindowIsHiddenAndComesBackWithIt() {
+        Object window = ReflectionHelpers.callInstanceMethod(activity.getWindow().getDecorView(), "getViewRootImpl");
+        assertTickRestsWhileHidden(() -> appVisibility(window, false), () -> appVisibility(window, true));
+    }
+
+    /** What the system tells a window as it hides or shows it. SDK 37's call takes a second, int argument. */
+    static void appVisibility(Object window, boolean visible) {
+        for (java.lang.reflect.Method method : window.getClass().getMethods()) {
+            if (method.getName().equals("dispatchAppVisibility") && method.getParameterCount() == 2) {
+                ReflectionHelpers.callInstanceMethod(window, "dispatchAppVisibility",
+                        ReflectionHelpers.ClassParameter.from(boolean.class, visible), ReflectionHelpers.ClassParameter.from(int.class, 0));
+                return;
+            }
+        }
+        ReflectionHelpers.callInstanceMethod(window, "dispatchAppVisibility", ReflectionHelpers.ClassParameter.from(boolean.class, visible));
+    }
+
+    private void assertTickRestsWhileHidden(Runnable hide, Runnable show) {
+        long sample = AmbientSpeed.MEDIUM.sampleMillis;
+        media.addView(new TextureView(activity), match());
+        shadowOf(Looper.getMainLooper()).idle();
+        on();
+        advance(sample);
+        hide.run();
+        advance(sample);
+        assertTrue("the window is hidden", !media.isShown() || media.getWindowVisibility() != View.VISIBLE);
+        int ticks = AmbientLight.ticksForTests(), copies = asked;
+
+        advance(sample * 20);
+        assertEquals("nothing copied", copies, asked);
+        assertEquals("and nothing woke the app", ticks, AmbientLight.ticksForTests());
+        assertEquals("the light stays for when it shows again", 1, AmbientLight.litForTests());
+
+        show.run();
+        settle();
+        advance(sample * 3);
+        assertTrue("copies again once it shows: " + copies + " then " + asked, asked >= copies + 2);
+    }
+
     /** Photos and stickers in a chat aren't posts, and they glowed like posts (#510). */
     @Test
     public void aChatsPhotosAndStickersDontGlow() {
@@ -335,6 +386,31 @@ public class AmbientLightTest {
         Settings.AMBIENT_LIGHT_BLEND.save(false);
         frame();
         assertNull(AmbientLight.edgesForTests(media));
+    }
+
+    @Test
+    public void aCarouselPageFadesOnlyAtItsTopAndBottom() {
+        // A feed carousel's page sits in Instagram's pager, and the page beside it carries the picture on (#906).
+        row.removeView(media);
+        ReboundViewPager pager = new ReboundViewPager(activity);
+        pager.addView(media, new FrameLayout.LayoutParams(WIDTH, MEDIA));
+        row.addView(pager, new FrameLayout.LayoutParams(WIDTH, MEDIA));
+        shadowOf(Looper.getMainLooper()).idle();
+        on();
+        Settings.AMBIENT_LIGHT_BLEND.save(true);
+        int strength = 255 - AmbientLight.STRENGTH;
+        // Part way through a swipe either way, with the list showing beside the page.
+        for (float slid : new float[] {-WIDTH / 5f, WIDTH / 5f}) {
+            media.setTranslationX(slid);
+            frame();
+            Drawable edges = AmbientLight.edgesForTests(media);
+            assertNotNull("slid " + slid, edges);
+            Bitmap drawn = Bitmap.createBitmap(WIDTH, MEDIA, Bitmap.Config.ARGB_8888);
+            edges.draw(new Canvas(drawn));
+            assertEquals("slid " + slid + ", the top still fades", strength, Color.alpha(drawn.getPixel(WIDTH / 2, 0)), 8);
+            assertEquals("slid " + slid + ", the left side doesn't", 0, Color.alpha(drawn.getPixel(0, MEDIA / 2)));
+            assertEquals("slid " + slid + ", nor the right", 0, Color.alpha(drawn.getPixel(WIDTH - 1, MEDIA / 2)));
+        }
     }
 
     @Test
@@ -932,6 +1008,51 @@ public class AmbientLightTest {
 
         assertEquals(1, AmbientLight.litForTests());
         assertGlowsAboveAndBelow((ViewGroup) root.getChildAt(0), photo);
+    }
+
+    /**
+     * A one photo reel as 457 lays it out on its first open: the photo's frame, then the reel's video
+     * layout round the picture, which is taller than the photo for a moment and then comes down to its
+     * size with no layout pass. The glow went on that layout, and once it was the photo's size there
+     * was nowhere left for it to show (#905). It moves out to the page.
+     */
+    @Test
+    public void aPhotoReelWhoseLayoutSettlesToThePhotoMovesItsGlowOut() {
+        int photoFrame = View.generateViewId();
+        AmbientLight.reelIdForTests(activity, ReelCorners.PHOTO_FRAME, photoFrame);
+        FrameLayout reelRoot = new FrameLayout(activity);
+        FrameLayout page = new FrameLayout(activity);
+        reelRoot.addView(page, new FrameLayout.LayoutParams(WIDTH, REEL));
+        FrameLayout frame = new FrameLayout(activity);
+        frame.setId(photoFrame);
+        FrameLayout layout = new FrameLayout(activity);
+        ImageView photo = new ImageView(activity);
+        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setImageDrawable(new ColorDrawable(Color.GRAY));
+        layout.addView(photo, new FrameLayout.LayoutParams(WIDTH, REEL / 2));
+        frame.addView(layout, match());
+        page.addView(frame, new FrameLayout.LayoutParams(WIDTH, REEL / 2 + REEL / 8, Gravity.CENTER));
+        activity.setContentView(reelRoot);
+        root = reelRoot;
+        shadowOf(Looper.getMainLooper()).idle();
+
+        on();
+
+        assertEquals(1, AmbientLight.litForTests());
+        assertTrue("the layout leaves the photo room for now: " + layout.getBackground(),
+                layout.getBackground() instanceof AmbientLight.Glow);
+
+        // Instagram lays the reel's views out itself, so the window doesn't lay out again before the next frame.
+        frame.setLayoutParams(new FrameLayout.LayoutParams(WIDTH, REEL / 2, Gravity.CENTER));
+        frame.layout(0, REEL / 4, WIDTH, REEL * 3 / 4);
+        layout.layout(0, 0, WIDTH, REEL / 2);
+        frame();
+
+        assertEquals(1, AmbientLight.litForTests());
+        assertNull("the layout the photo's size wears no glow", layout.getBackground());
+        // The light on the page takes its first copy on the next tick.
+        advance(AmbientSpeed.MEDIUM.sampleMillis);
+        assertGlowsAboveAndBelow(page, photo);
     }
 
     /** [stage] wears the glow, and its bands above and below [media], the middle of the reel, show its top and bottom. */

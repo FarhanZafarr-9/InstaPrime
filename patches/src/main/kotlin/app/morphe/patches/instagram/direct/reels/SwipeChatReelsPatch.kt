@@ -14,6 +14,9 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.morphe.patches.instagram.direct.history.MessageFields
 import app.morphe.patches.instagram.direct.history.findMessageFields
+import app.morphe.patches.instagram.download.mediaIdCall
+import app.morphe.patches.instagram.download.mediaIdGetter
+import app.morphe.patches.instagram.misc.comment.writes
 import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.instagram.misc.extension.classesAccessing
 import app.morphe.patches.instagram.misc.extension.classesCalling
@@ -26,6 +29,7 @@ import app.morphe.patches.instagram.misc.extension.loadsString
 import app.morphe.patches.instagram.misc.extension.localRegisterCount
 import app.morphe.patches.instagram.misc.extension.methodsCalling
 import app.morphe.patches.instagram.misc.extension.parameterRegisterNumber
+import app.morphe.patches.instagram.misc.extension.patchLog
 import app.morphe.patches.instagram.misc.extension.requireParameterIntact
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.extension.requireThisIntact
@@ -33,6 +37,8 @@ import app.morphe.patches.instagram.misc.flags.FlagLoad
 import app.morphe.patches.instagram.misc.flags.answerFlagLoads
 import app.morphe.patches.instagram.misc.flags.findFlagLoads
 import app.morphe.patches.instagram.misc.settings.settingsPatch
+import app.morphe.patches.instagram.reels.live.REELS_SINGLE_INSERT_TRACES
+import app.morphe.patches.instagram.reels.partnership.fillStub
 import app.morphe.patches.instagram.reels.scrolling.VIEW_PAGER
 import app.morphe.patches.instagram.reels.scrolling.reelsPager
 import app.morphe.patches.instagram.reels.scrolling.reelsPagerSetup
@@ -58,10 +64,10 @@ internal const val CHAIN = "$CHAT_REELS->chain(I)Z"
 internal const val STOP = "$CHAT_REELS->stop()Z"
 internal const val RECEIVED = "$CHAT_REELS->received(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z"
 internal const val LEAVE_OUT_SENT = "$CHAT_REELS->leaveOutSent(Ljava/util/List;Ljava/lang/Object;)Ljava/util/List;"
+internal const val INSERTS_REEL = "$CHAT_REELS->insertsReel(Ljava/lang/Object;Ljava/lang/Object;)I"
 
-/** What a reel item holds and the id the extension keys a sent reel by. Redex keeps both names. */
+/** What a reel item holds. Its id, which the extension keys a sent reel by, is [mediaIdGetter]'s. */
 internal const val MEDIA = "Lcom/instagram/feed/media/Media;"
-private const val MEDIA_ID = "$MEDIA->getId()Ljava/lang/String;"
 
 private const val USER_SESSION = "Lcom/instagram/common/session/UserSession;"
 private const val STRING = "Ljava/lang/String;"
@@ -79,7 +85,8 @@ internal const val MESSAGE_ID = "Lcom/instagram/model/direct/messageid/MessageId
  * the Reels viewer, and which the chat and the Reels viewer ask too. 455's was 0x8114d60000718c,
  * 454's 0x8114ef00007096, 453's 0x81153c00006fb6 and 452.1's 0x81155f00006ed0.
  */
-internal const val CHAT_REELS_FLAG = 0x8114b00000723cL
+// 457 moved it from 456's 0x8114b00000723c.
+internal const val CHAT_REELS_FLAG = 0x81148600007260L
 
 /**
  * The trace name of the Reels viewer's dual paging request (LX/0Dyz;->A03 on 385914557, LX/0Fit;->A03
@@ -183,7 +190,7 @@ val swipeChatReelsPatch = bytecodePatch(
         "stay closed when tapped. All start off. Turn them on in HushGram settings > Messages.",
 ) {
     category("Messages")
-    dependsOn(settingsPatch, instagramExtensionPatch)
+    dependsOn(settingsPatch, instagramExtensionPatch, viewerChatPatch)
     compatibleWith(*AppCompatibilities.instagram())
 
     execute {
@@ -195,19 +202,23 @@ val swipeChatReelsPatch = bytecodePatch(
         val more = findMoreReels(end)
         val cached = findCachedReels()
         val placeholders = findPlaceholders()
+        val singles = findSingleReelInserts(placeholders)
         val tap = findChatMediaTap(read)
         val refreshes = findRefreshReads()
         val viewers = findChatViewers()
         val collector = findReelCollector(read)
         val replies = findReplyBar(collector)
         val page = findReplyPage(collector, replies)
+        val carried = findReelMessageOrWarn(collector, replies)
         val opener = findChatReelOpener(read, collector)
         checkAddTakesReels(placeholders, collector)
         chainChatReels(read)
         skipSentReels(collector)
         giveSwipedReelsTheirReplies(collector, replies)
+        carried?.let { buildRepliesFromReels(it) }
         pointOutMessagesAfterReels(collector, replies, page)
         leaveOutSentReels(placeholders)
+        leaveOutSingleReels(placeholders, singles)
         stopAfterChatReels(end)
         keepChatReelsBeforeBlend(blend)
         stopMoreReels(more)
@@ -284,7 +295,7 @@ private fun fieldsTouched(method: Method, opcode: Opcode, owner: String): Set<St
  * returning nothing that reads such a flag. The object holds one field typed as a subclass of the
  * direct message class [fields] reads (the message itself), with three locals for the hook and nothing
  * jumping to the method's first instruction. The method asks the object, with nothing, for one reel
- * item: an object holding one [MEDIA], which has its `getId()`. The object also holds one public
+ * item: an object holding one [MEDIA], which has its id getter. The object also holds one public
  * [USER_SESSION], the account whose `userId` a message you sent names as its sender (#738). Fails when
  * any of it isn't so.
  */
@@ -329,10 +340,7 @@ internal fun BytecodePatchContext.findReelCollector(
         mediaOf(call.returnType)?.let { call to it }
     }.distinctBy { "${it.first}" }
     val (reel, media) = reels.singleOrNull() ?: refuse("$where asks $wrapper for ${reels.size} reel items holding a $MEDIA, not one")
-    val ids = classDefByOrNull(MEDIA)?.methods?.count { method ->
-        method.name == "getId" && method.parameterTypes.isEmpty() && method.returnType == "Ljava/lang/String;"
-    } ?: 0
-    if (ids != 1) refuse("$MEDIA has no getId() for the extension to key a sent reel by")
+    mediaIdGetter() ?: refuse("$MEDIA has no id getter for the extension to key a sent reel by")
 
     val takes = collector.parameterTypes.map(CharSequence::toString)
     val mutable = mutableClassDefBy(collector.definingClass).methods.single { method ->
@@ -366,7 +374,9 @@ internal fun checkAddTakesReels(placeholders: Placeholders, collector: ReelColle
  * chat history reads, `viewerId` from the wrapper's account, `reel` from the wrapper's reel item and
  * `mediaId` from an item's [MEDIA]. The sent-by-you flag isn't set on every copy of a message, the one
  * Instagram makes for a message you've just sent included, so the extension also compares the sender
- * with the account, as Instagram does (#738).
+ * with the account, as Instagram does (#738). `sharedMediaId` reads the id of the media the message
+ * shares, its original_media_igid, when the build's messages keep one: on 457 the wrapper answers no
+ * reel item for any message, so that id is what the extension remembers a reel you sent by (#738).
  */
 internal fun BytecodePatchContext.skipSentReels(found: ReelCollector = findReelCollector()) {
     val collect = found.collect
@@ -428,6 +438,16 @@ internal fun BytecodePatchContext.skipSentReels(found: ReelCollector = findReelC
             return-object p0
         """.trimIndent(),
     )
+    fields.shared?.let { shared ->
+        bridge("sharedMediaId", STRING).addInstructionsWithLabels(
+            0,
+            """
+                check-cast p0, ${fields.owner}
+                iget-object p0, p0, ${shared.definingClass}->${shared.name}:${shared.type}
+                return-object p0
+            """.trimIndent(),
+        )
+    }
     bridge("reel", "Ljava/lang/Object;").addInstructionsWithLabels(
         0,
         """
@@ -447,7 +467,7 @@ internal fun BytecodePatchContext.skipSentReels(found: ReelCollector = findReelC
             const/4 p0, 0x0
             return-object p0
             :read
-            invoke-virtual { p0 }, $MEDIA_ID
+            invoke-virtual { p0 }, ${mediaIdCall(PATCH)}
             move-result-object p0
             return-object p0
         """.trimIndent(),
@@ -456,11 +476,13 @@ internal fun BytecodePatchContext.skipSentReels(found: ReelCollector = findReelC
 
 /**
  * Has the adapter's add, update and insert at a position hand the extension the reels they're handed,
- * through [LEAVE_OUT_SENT] with the viewer's source, and take what comes back instead. A viewer opened
+ * through [LEAVE_OUT_SENT] with the viewer's config, and take what comes back instead. A viewer opened
  * from a chat pages the chat's own reels from the server, newest messages included, past the collector
  * [skipSentReels] hooks, so with "Only received reels" on the extension leaves out the reels the viewer
  * sent there. A page that answers a request goes in through the update, merged with the reels already
- * there, so all three ways in are asked (#460). A config that isn't there goes on to Instagram.
+ * there, so all three ways in are asked (#460). The extension reads the config's chat, not where it was
+ * opened, since a reel tapped in a chat can open as its Blend's (#804). A config that isn't there goes
+ * on to Instagram.
  */
 internal fun BytecodePatchContext.leaveOutSentReels(found: Placeholders = findPlaceholders()) {
     for (way in listOf(found.add, found.update, found.insert)) {
@@ -470,13 +492,67 @@ internal fun BytecodePatchContext.leaveOutSentReels(found: Placeholders = findPl
                 move-object/from16 v0, p0
                 iget-object v0, v0, ${found.config}
                 if-eqz v0, :instagram
-                iget-object v0, v0, ${found.source}
                 move-object/from16 v1, p1
                 invoke-static { v1, v0 }, $LEAVE_OUT_SENT
                 move-result-object v1
                 move-object/from16 p1, v1
             """,
             ExternalLabel("instagram", way.getInstruction(0)),
+        )
+    }
+}
+
+/**
+ * Finds the adapter's two inserts of one reel at a position before anything changes (LX/0Bz0;->A0b
+ * and A0c on 457's 386314286), each the one method loading one of [REELS_SINGLE_INSERT_TRACES]: an
+ * instance method of the add's class handed a reel and a position and answering Z, with two locals for
+ * the hook and nothing jumping to its first instruction. Fails when any of it isn't so.
+ */
+internal fun BytecodePatchContext.findSingleReelInserts(found: Placeholders = findPlaceholders()): List<MutableMethod> =
+    REELS_SINGLE_INSERT_TRACES.map { trace ->
+        val traced = classesLoadingString(trace).flatMap { holder -> holder.methods.filter { loadsString(it, trace) } }
+        val insert = traced.singleOrNull() ?: refuse("expected one method loading \"$trace\", found ${traced.size}")
+        val takes = insert.parameterTypes.map(CharSequence::toString)
+        val where = "${insert.definingClass}->${insert.name}"
+        if (insert.definingClass != found.add.definingClass) refuse("$where isn't in the adapter ${found.add.definingClass}")
+        if (AccessFlags.STATIC.isSet(insert.accessFlags) || insert.returnType != "Z" || takes.size != 2 ||
+            !takes[0].startsWith("L") || takes[1] != "I"
+        ) {
+            refuse("$where(${takes.joinToString("")})${insert.returnType} isn't an instance insert handed a reel and a position")
+        }
+        if (insert.localRegisterCount() < 2) refuse("$where has fewer than two locals for the hook")
+        if (0 in insert.jumpTargets()) refuse("a jump or exception handler enters $where at its first instruction")
+        mutableClassDefBy(insert.definingClass).methods.single { method ->
+            method.name == insert.name && method.parameterTypes.map(CharSequence::toString) == takes
+        }
+    }
+
+/**
+ * Has each of the adapter's inserts of one reel, [inserts] from [findSingleReelInserts], hand the reel
+ * and the viewer's config to [INSERTS_REEL] first, and answer false, as Instagram's insert does for a
+ * position it can't take, when the extension leaves the reel out. They put a reel straight into the
+ * adapter's reels past its add, update and insert of a page, so a suggested reel can come in that way
+ * after a chat's last one (#804). A config that isn't there goes on to Instagram.
+ */
+internal fun BytecodePatchContext.leaveOutSingleReels(
+    found: Placeholders = findPlaceholders(),
+    inserts: List<MutableMethod> = findSingleReelInserts(found),
+) {
+    for (insert in inserts) {
+        insert.addInstructionsWithLabels(
+            0,
+            """
+                move-object/from16 v0, p0
+                iget-object v0, v0, ${found.config}
+                if-eqz v0, :instagram
+                move-object/from16 v1, p1
+                invoke-static { v1, v0 }, $INSERTS_REEL
+                move-result v1
+                if-nez v1, :instagram
+                const/4 v0, 0x0
+                return v0
+            """,
+            ExternalLabel("instagram", insert.getInstruction(0)),
         )
     }
 }
@@ -776,16 +852,17 @@ internal fun BytecodePatchContext.stopMoreReels(found: MoreReels = findMoreReels
 }
 
 /**
- * The insert of a cached reel, the word its controller is handed in, and the controller's
- * [VIEWER_SOURCE] field.
+ * The insert of a cached reel, the word its controller is handed in, and the fields from the
+ * controller to the viewer's [VIEWER_CONFIG] ([configThrough]).
  */
-internal class CachedReels(val insert: MutableMethod, val controller: Int, val source: String)
+internal class CachedReels(val insert: MutableMethod, val controller: Int, val config: List<String>)
 
 /**
  * Finds the insert of a cached reel before anything changes: the one method loading [CACHED_REEL],
  * a static method returning nothing handed one controller of its own class, with a local for the
- * hook's answer and nothing jumping to its first instruction. The controller holds one
- * [VIEWER_SOURCE] field. Fails when any of it isn't so.
+ * hook's answer and nothing jumping to its first instruction. Of the controller's fields the insert
+ * reads, one leads to the viewer's [VIEWER_CONFIG], its adapter (LX/0Cgu;->A0K on 457's 386314341,
+ * whose A0a is the config). Fails when any of it isn't so.
  */
 internal fun BytecodePatchContext.findCachedReels(): CachedReels {
     val inserts = classesLoadingString(CACHED_REEL).flatMap { holder -> holder.methods.filter { loadsString(it, CACHED_REEL) } }
@@ -798,21 +875,25 @@ internal fun BytecodePatchContext.findCachedReels(): CachedReels {
     if (insert.localRegisterCount() < 1) refuse("$where has no local for the answer")
     if (0 in insert.jumpTargets()) refuse("a jump or exception handler enters $where at its first instruction")
 
-    val sources = classDefBy(insert.definingClass).fields.filter { it.type == VIEWER_SOURCE && !AccessFlags.STATIC.isSet(it.accessFlags) }
-    val source = sources.singleOrNull() ?: refuse("${insert.definingClass} holds ${sources.size} $VIEWER_SOURCE fields, not one")
+    val reads = insert.implementation!!.instructions.filter { it.opcode == Opcode.IGET_OBJECT }
+        .map { (it as ReferenceInstruction).reference as FieldReference }
+        .filter { it.definingClass == insert.definingClass }.distinctBy { "$it" }
+    val configs = reads.mapNotNull { configThrough(listOf(it)) }.distinct()
+    val config = configs.singleOrNull()
+        ?: refuse("$where reads ${configs.size} fields of its controller leading to a $VIEWER_CONFIG, not one")
     val controller = takes.take(takes.indexOf(insert.definingClass)).sumOf { if (it == "J" || it == "D") 2 else 1 }
 
     val mutable = mutableClassDefBy(insert.definingClass).methods.single { method ->
         method.name == insert.name && method.parameterTypes.map(CharSequence::toString) == takes
     }
-    return CachedReels(mutable, controller, "${insert.definingClass}->${source.name}:$VIEWER_SOURCE")
+    return CachedReels(mutable, controller, config)
 }
 
 /**
  * Asks the extension through [STOP_CACHED] first in the insert of a cached reel, handing it the
- * controller's viewer source. A yes (a viewer opened from a chat, with the switch on) returns before
- * the reel goes in, so the viewer ends after the chat's own reels. Everything else goes on to
- * Instagram.
+ * viewer's config. A yes (a viewer holding a chat, with the switch on) returns before the reel goes
+ * in, so the viewer ends after the chat's own reels. A controller without its adapter, and everything
+ * else, goes on to Instagram.
  */
 internal fun BytecodePatchContext.stopCachedReels(found: CachedReels = findCachedReels()) {
     val insert = found.insert
@@ -820,7 +901,7 @@ internal fun BytecodePatchContext.stopCachedReels(found: CachedReels = findCache
         0,
         """
             move-object/from16 v0, p${found.controller}
-            iget-object v0, v0, ${found.source}
+            ${configWalk("v0", found.config, "instagram")}
             invoke-static { v0 }, $STOP_CACHED
             move-result v0
             if-eqz v0, :instagram
@@ -831,14 +912,13 @@ internal fun BytecodePatchContext.stopCachedReels(found: CachedReels = findCache
 }
 
 /**
- * The adapter's add of reels and its placeholder at a position, the adapter's [VIEWER_CONFIG] field
- * the add reads, and the config's [VIEWER_SOURCE] field it reads.
+ * The adapter's add of reels and its placeholder at a position, and the adapter's [VIEWER_CONFIG] field
+ * the add reads.
  */
 internal class Placeholders(
     val add: MutableMethod,
     val shimmer: MutableMethod,
     val config: String,
-    val source: String,
     val update: MutableMethod,
     val insert: MutableMethod,
 )
@@ -847,7 +927,7 @@ internal class Placeholders(
  * Finds the adapter's add of reels and its placeholder at a position before anything changes. The
  * add is the one method loading [ADD_REELS], an instance method handed reels and a flag and returning
  * nothing, with two locals for the hook and nothing jumping to its first instruction. It reads one
- * [VIEWER_CONFIG] field of its own class and one [VIEWER_SOURCE] field of the config. The placeholder
+ * [VIEWER_CONFIG] field of its own class. The placeholder
  * (LX/044l;->A0X on 385914557) is the one instance method of the same class handed a position that
  * calls the add, with a local and nothing jumping to its first instruction. The adapter's two other
  * ways in for reels go past the add: its update (LX/044l;->A0b there, ClipsViewerAdapter
@@ -875,8 +955,6 @@ internal fun BytecodePatchContext.findPlaceholders(): Placeholders {
     }.distinct()
     val configs = reads(add.definingClass, VIEWER_CONFIG)
     val config = configs.singleOrNull() ?: refuse("$where reads ${configs.size} $VIEWER_CONFIG fields of its adapter, not one")
-    val sources = reads(VIEWER_CONFIG, VIEWER_SOURCE)
-    val source = sources.singleOrNull() ?: refuse("$where reads ${sources.size} $VIEWER_SOURCE fields of its config, not one")
 
     val shimmers = classDefBy(add.definingClass).methods.filter { method ->
         !AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
@@ -940,13 +1018,13 @@ internal fun BytecodePatchContext.findPlaceholders(): Placeholders {
     fun mutable(method: Method) = methods.single { m ->
         m.name == method.name && m.parameterTypes.map(CharSequence::toString) == method.parameterTypes.map(CharSequence::toString)
     }
-    return Placeholders(mutable(add), mutable(shimmer), config, source, mutable(update), mutable(insert))
+    return Placeholders(mutable(add), mutable(shimmer), config, mutable(update), mutable(insert))
 }
 
 /**
  * Has the adapter's add ask the extension through [PLACEHOLDER] whether it puts its placeholder after
- * the reels it adds, handing it the viewer's source and Instagram's flag, and writes the answer back
- * into the flag. A viewer opened from a chat with the switch on gets none. The placeholder at a
+ * the reels it adds, handing it the viewer's config and Instagram's flag, and writes the answer back
+ * into the flag. A viewer holding a chat with the switch on gets none. The placeholder at a
  * position asks [STOP_CACHED] first and returns on a yes. Without a position it goes on to Instagram,
  * whose add then asks. Everything else is Instagram's.
  */
@@ -958,7 +1036,6 @@ internal fun BytecodePatchContext.skipPlaceholders(found: Placeholders = findPla
             move-object/from16 v0, p0
             iget-object v0, v0, ${found.config}
             if-eqz v0, :instagram
-            iget-object v0, v0, ${found.source}
             move/from16 v1, p2
             invoke-static { v0, v1 }, $PLACEHOLDER
             move-result v1
@@ -974,7 +1051,6 @@ internal fun BytecodePatchContext.skipPlaceholders(found: Placeholders = findPla
             move-object/from16 v0, p0
             iget-object v0, v0, ${found.config}
             if-eqz v0, :instagram
-            iget-object v0, v0, ${found.source}
             invoke-static { v0 }, $STOP_CACHED
             move-result v0
             if-eqz v0, :instagram
@@ -984,18 +1060,34 @@ internal fun BytecodePatchContext.skipPlaceholders(found: Placeholders = findPla
     )
 }
 
-/** The config's [VIEWER_SOURCE] field, of which it has to hold one. */
-private fun BytecodePatchContext.configSource(): String {
-    val sources = classDefBy(VIEWER_CONFIG).fields.filter { it.type == VIEWER_SOURCE && !AccessFlags.STATIC.isSet(it.accessFlags) }
-    val source = sources.singleOrNull() ?: refuse("$VIEWER_CONFIG holds ${sources.size} $VIEWER_SOURCE fields, not one")
-    return "$VIEWER_CONFIG->${source.name}:$VIEWER_SOURCE"
+/**
+ * How a holder of a Reels viewer's state reaches the viewer's [VIEWER_CONFIG], from [ways], fields
+ * from the holder on: the ones up to the first whose class holds one public config field, then that
+ * field. Null when none does. The hooks hand the extension the config, which it reads the viewer's
+ * chat off, since a reel tapped in a chat can open as the chat's Blend's (#804).
+ */
+private fun BytecodePatchContext.configThrough(ways: List<FieldReference>): List<String>? {
+    for ((at, way) in ways.withIndex()) {
+        val configs = classDefByOrNull(way.type)?.fields?.filter { field ->
+            field.type == VIEWER_CONFIG && !AccessFlags.STATIC.isSet(field.accessFlags) && AccessFlags.PUBLIC.isSet(field.accessFlags)
+        } ?: continue
+        val config = configs.singleOrNull() ?: continue
+        return ways.take(at + 1).map { "$it" } + "${way.type}->${config.name}:$VIEWER_CONFIG"
+    }
+    return null
 }
 
+/** Smali walking [register], holding the first holder, along [path] to the config, past a null to [label] when there is one. */
+private fun configWalk(register: String, path: List<String>, label: String? = null): String =
+    path.withIndex().joinToString("\n") { (at, field) ->
+        "iget-object $register, $register, $field" + if (label != null && at < path.lastIndex) "\nif-eqz $register, :$label" else ""
+    }
+
 /**
- * The viewer config's permission to load fresh reels at a pull down, the config's [VIEWER_SOURCE]
- * field, and the methods outside the config reading the permission where a hook can follow.
+ * The viewer config's permission to load fresh reels at a pull down, and the methods outside the
+ * config reading the permission where a hook can follow.
  */
-internal class RefreshReads(val flag: String, val source: String, val readers: List<MutableMethod>)
+internal class RefreshReads(val flag: String, val readers: List<MutableMethod>)
 
 /** Whether [instruction] reads [flag] into a register other than the config's, where a hook can follow. */
 private fun readsFlag(instruction: Instruction, flag: String): Boolean {
@@ -1031,20 +1123,19 @@ internal fun BytecodePatchContext.findRefreshReads(): RefreshReads {
     val field = (code[read] as ReferenceInstruction).reference as FieldReference
     val flag = "$field"
     if (!readsFlag(code[read], flag)) refuse("$where reads $flag into the config's own register")
-    val source = configSource()
 
     val readers = classesAccessing(VIEWER_CONFIG, field.name, Opcode.IGET_BOOLEAN).filter { it.type != VIEWER_CONFIG }.flatMap { holder ->
         mutableClassDefBy(holder.type).methods.filter { method ->
             method.implementation?.instructions?.any { readsFlag(it, flag) } == true
         }
     }
-    return RefreshReads(flag, source, readers)
+    return RefreshReads(flag, readers)
 }
 
 /**
  * Has every read [findRefreshReads] found ask the extension through [REFRESH] whether the viewer may
- * still refresh, handing it the config's source, when Instagram says it may. A viewer opened from a
- * chat with the second switch on can't, so a pull down at its first reel doesn't swap the chat's
+ * still refresh, handing it the config, when Instagram says it may. A viewer holding a chat with the
+ * second switch on can't, so a pull down at its first reel doesn't swap the chat's
  * reels for suggested ones. Each read is found again, last first, so the code put after one doesn't
  * move the others.
  */
@@ -1057,8 +1148,7 @@ internal fun BytecodePatchContext.refreshFromChats(found: RefreshReads = findRef
                 at + 1,
                 """
                     if-eqz v${read.registerA}, :done
-                    iget-object v${read.registerA}, v${read.registerB}, ${found.source}
-                    invoke-static { v${read.registerA} }, $REFRESH
+                    invoke-static { v${read.registerB} }, $REFRESH
                     move-result v${read.registerA}
                 """,
                 ExternalLabel("done", method.getInstruction(at + 1)),
@@ -1068,14 +1158,13 @@ internal fun BytecodePatchContext.refreshFromChats(found: RefreshReads = findRef
 }
 
 /**
- * The Reels pager setup, the pager field it stores, the holder's [VIEWER_CONFIG] field, the config's
- * [VIEWER_SOURCE] field, and the registers of the pager, its holder and a free local at the store.
+ * The Reels pager setup, the pager field it stores, the holder's [VIEWER_CONFIG] field, and the
+ * registers of the pager, its holder and a free local at the store.
  */
 internal class ChatViewers(
     val setup: MutableMethod,
     val field: String,
     val config: String,
-    val source: String,
     val pager: Int,
     val holder: Int,
     val free: Int,
@@ -1107,13 +1196,13 @@ internal fun BytecodePatchContext.findChatViewers(): ChatViewers {
         method.name == setup.name && method.parameterTypes.map(CharSequence::toString) == takes
     }
     return ChatViewers(
-        mutable, "$field", "${field.definingClass}->${config.name}:$VIEWER_CONFIG", configSource(),
+        mutable, "$field", "${field.definingClass}->${config.name}:$VIEWER_CONFIG",
         stored.registerA, stored.registerB, free,
     )
 }
 
 /**
- * Hands each Reels viewer's pager to the extension through [VIEWER] with the viewer's source, just
+ * Hands each Reels viewer's pager to the extension through [VIEWER] with the viewer's config, just
  * before the setup stores it, so a swipe up past a chat's last reel can go back to the chat. The
  * store is found again, since other patches put code into the same setup.
  */
@@ -1128,7 +1217,6 @@ internal fun BytecodePatchContext.watchChatViewers(found: ChatViewers = findChat
         """
             iget-object v${found.free}, v${found.holder}, ${found.config}
             if-eqz v${found.free}, :done
-            iget-object v${found.free}, v${found.free}, ${found.source}
             invoke-static { v${found.pager}, v${found.free} }, $VIEWER
         """,
         ExternalLabel("done", setup.getInstruction(store)),
@@ -1144,8 +1232,9 @@ internal fun BytecodePatchContext.watchChatViewers(found: ChatViewers = findChat
  * borrows there, its reel on screen (getCurrentClipsItem), the info class with its
  * constructor and message field, the fields leading from the controller to its adapter (one up to 455,
  * the controller's viewer state and then its adapter on 456) with the adapter's count and item at a
- * position, and the controller's [VIEWER_SOURCE] field. Also the collector's register holding the info it
- * just built and the two locals its hook borrows, for the message's wrapper and the collector itself.
+ * position, and the fields from the controller to the viewer's [VIEWER_CONFIG] ([configThrough]). Also
+ * the collector's register holding the info it just built and the two locals its hook borrows, for the
+ * message's wrapper and the collector itself.
  */
 internal class ReplyBar(
     val hint: MutableMethod,
@@ -1162,7 +1251,7 @@ internal class ReplyBar(
     val adapter: List<FieldReference>,
     val count: MethodReference,
     val item: MethodReference,
-    val source: String,
+    val config: List<String>,
     val built: Int,
     val wrapper: Int,
     val chat: Int,
@@ -1280,7 +1369,8 @@ private fun virtualCalls(code: List<Instruction>) = code.mapNotNull { instructio
  * class, and answering the info. The controller has one instance method taking an int page and returning
  * nothing, the hint update, and one static method taking it and answering the [collector]'s reel item,
  * the reel on screen. The item comes from one virtual call on an adapter taking a position, next to one call of the adapter's
- * count, on one field of the controller, and the controller keeps one [VIEWER_SOURCE]. The info class
+ * count, on one field of the controller, and on the way there one class holds the viewer's
+ * [VIEWER_CONFIG] (457's viewer state, LX/0BwL;->A0a on 386314341). The info class
  * has one constructor, storing its first String, the message, in one field, and the collector builds
  * one with two free locals after it where nothing jumps. Both reply methods test the info they cast where
  * their two ways in meet, with free locals there, the hint update through [hintAsks] where it doesn't
@@ -1323,8 +1413,7 @@ internal fun BytecodePatchContext.findReplyBar(collector: ReelCollector = findRe
             refuse("$field, on the way to the reply bar's adapter, isn't a public instance field the extension can read")
         }
     }
-    val sources = classDefBy(controller).fields.filter { !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == VIEWER_SOURCE }
-    val source = sources.singleOrNull() ?: refuse("$controller holds ${sources.size} $VIEWER_SOURCE fields, not one")
+    val config = configThrough(adapter) ?: refuse("nothing on $controller's way to its adapter holds the viewer's $VIEWER_CONFIG")
 
     val info = current.returnType
     val inits = (classDefByOrNull(info) ?: refuse("$info isn't in this build")).methods.filter { it.name == "<init>" }
@@ -1351,7 +1440,13 @@ internal fun BytecodePatchContext.findReplyBar(collector: ReelCollector = findRe
         collectCode[at].opcode == Opcode.INVOKE_DIRECT && "${(collectCode[at] as ReferenceInstruction).reference}" == initCall
     }
     val built = builds.singleOrNull() ?: refuse("$where builds ${builds.size} $info, not one")
-    if (built + 1 >= collectCode.size || built + 1 in collect.jumpTargets()) refuse("something in $where jumps to just after it builds a $info")
+    // 457 skips the build for a message with no id and jumps on past it holding no info. The hook goes
+    // in on the build's own way down, so a jump from before the build still lands past it, as it should.
+    val flow = ControlFlow.of(collect)
+    val enters = flow.instructions.indices.filter { from -> from != built && built + 1 in flow.normal[from] }
+    if (built + 1 >= collectCode.size || enters.any { it > built } || flow.exceptional.any { built + 1 in it }) {
+        refuse("something in $where jumps to just after it builds a $info")
+    }
     val infoRegister = (collectCode[built] as FiveRegisterInstruction).registerC
     val (wrapper, chat) = collect.freeLocalsAt(PATCH, built + 1, 2, except = listOf(infoRegister))
 
@@ -1380,7 +1475,7 @@ internal fun BytecodePatchContext.findReplyBar(collector: ReelCollector = findRe
     fun mutableOf(method: Method) = mutable.single { it.name == method.name && takes(it) == takes(method) }
     return ReplyBar(
         mutableOf(hint), mutableOf(asks), hintInfo, hintFree, mutableOf(current), currentInfo, currentFree, replyCall(currentItem),
-        info, initCall, message, adapter, count, item, "$controller->${source.name}:$VIEWER_SOURCE", infoRegister, wrapper, chat,
+        info, initCall, message, adapter, count, item, config, infoRegister, wrapper, chat,
     )
 }
 
@@ -1391,7 +1486,7 @@ internal fun BytecodePatchContext.findReplyBar(collector: ReelCollector = findRe
  * one per chat that goes through the chat's messages as it loads (#658), hands each info it builds to
  * the extension with its message's wrapper and itself through [COLLECTED], and the
  * hint update and the reply info ask [REPLY_TO] and [REPLY_INFO] with Instagram's info, the viewer's
- * source and the reel on screen, and take what comes back. Nothing is sent: the bar only gets the message
+ * config and the reel on screen, and take what comes back. Nothing is sent: the bar only gets the message
  * a reply would quote. Also writes the extension's bridges reading an info's message and an adapter's
  * count and item. The places are found again, since other patches put code into the same methods.
  */
@@ -1412,16 +1507,16 @@ internal fun BytecodePatchContext.giveSwipedReelsTheirReplies(collector: ReelCol
 
     val hint = found.hintAsks
     val hintJoin = replyJoin(hint, found.info) ?: refuse("${hint.definingClass}->${hint.name} no longer tests a ${found.info}")
-    val (page, adapter, source) = found.hintFree
+    val (page, adapter, config) = found.hintFree
     hint.addInstructionsAtControlFlowLabel(
         hintJoin,
         """
-            move-object/from16 v$source, p0
-            iget-object v$adapter, v$source, ${found.adapter.first()}
+            move-object/from16 v$config, p0
+            iget-object v$adapter, v$config, ${found.adapter.first()}
             ${found.adapter.drop(1).joinToString("\n") { "iget-object v$adapter, v$adapter, $it" }}
-            iget-object v$source, v$source, ${found.source}
+            ${configWalk("v$config", found.config)}
             move/from16 v$page, p1
-            invoke-static { v${found.hintInfo}, v$source, v$adapter, v$page }, $REPLY_TO
+            invoke-static { v${found.hintInfo}, v$config, v$adapter, v$page }, $REPLY_TO
             move-result-object v${found.hintInfo}
             check-cast v${found.hintInfo}, ${found.info}
         """,
@@ -1436,7 +1531,7 @@ internal fun BytecodePatchContext.giveSwipedReelsTheirReplies(collector: ReelCol
             move-object/from16 v$viewer, p0
             invoke-static { v$viewer }, ${found.currentItem}
             move-result-object v$item
-            iget-object v$viewer, v$viewer, ${found.source}
+            ${configWalk("v$viewer", found.config)}
             invoke-static { v${found.currentInfo}, v$viewer, v$item }, $REPLY_INFO
             move-result-object v${found.currentInfo}
             check-cast v${found.currentInfo}, ${found.info}
@@ -1472,6 +1567,250 @@ internal fun BytecodePatchContext.giveSwipedReelsTheirReplies(collector: ReelCol
             invoke-virtual { p0, p1 }, ${found.item}
             move-result-object p0
             return-object p0
+        """,
+    )
+}
+
+/**
+ * What the extension builds a reel's reply info from when nothing it remembered and nothing Instagram
+ * kept answers it (#804): the [item] class's fields holding the reel's own message in the chat
+ * ([message], its direct_item_id), who sent it ([senders], users) and when ([sent], a Long), and how
+ * Instagram's Reels data source builds the info from them, in [builder]: a [sender] holding a [userType]
+ * and a long time, then the [info] made with [init] from the sender, the message, a second String and a
+ * list. 456.1 makes the sender empty with [senderInit] and gives it the [user] and the [time]; 457's
+ * sender is final, so [senderInit] takes the user and the time itself (`LX/026f;-><init>(User;J)V` on
+ * 386314341) and [user] and [time] are null.
+ */
+internal class ReelMessage(
+    val builder: String,
+    val item: String,
+    val message: FieldReference,
+    val senders: FieldReference,
+    val sent: FieldReference,
+    val sender: String,
+    val senderInit: MethodReference,
+    val userType: String,
+    val user: FieldReference?,
+    val time: FieldReference?,
+    val info: String,
+    val init: String,
+)
+
+internal const val OWN_MESSAGE = "$CHAT_REELS->ownMessage(Ljava/lang/Object;)Ljava/lang/Object;"
+internal const val CARRIES_MESSAGE = "$CHAT_REELS->carriesMessage(Ljava/lang/Object;)I"
+
+/** How far before Instagram's build of an info its reads of the reel's fields may sit. */
+private const val BUILD_WINDOW = 40
+
+/** The registers [instruction], a call, hands over, in order. */
+private fun callRegisters(instruction: Instruction): List<Int> = when (instruction) {
+    is FiveRegisterInstruction -> listOf(
+        instruction.registerC, instruction.registerD, instruction.registerE, instruction.registerF, instruction.registerG,
+    ).take(instruction.registerCount)
+    is RegisterRangeInstruction -> (instruction.startRegister until instruction.startRegister + instruction.registerCount).toList()
+    else -> emptyList()
+}
+
+/** The field [instruction] reads or writes, when it's [opcode] on a field of [owner] typed [type]. */
+private fun fieldOf(instruction: Instruction, opcode: Opcode, owner: String, type: String? = null): FieldReference? {
+    if (instruction.opcode != opcode) return null
+    val field = (instruction as ReferenceInstruction).reference as? FieldReference ?: return null
+    return if (field.definingClass == owner && (type == null || field.type == type)) field else null
+}
+
+/**
+ * Reads how [method] builds a reply info from a reel item, or null when it doesn't: at its one
+ * [init] call, the message String comes from one [item] String field read into that register, the
+ * sender is a new [senderType] given one User and one long, and the reel's one List field and one Long
+ * field are read just before. 456.1 makes the sender with a no-argument constructor and then sets its
+ * two fields; 457 hands both to the sender's own `(User, long)` constructor, the user just cast to the
+ * type it takes.
+ */
+private fun readReelMessage(method: Method, item: String, info: String, init: String, senderType: String): ReelMessage? {
+    val code = method.implementation?.instructions?.toList() ?: return null
+    val calls = code.indices.filter { at ->
+        (code[at].opcode == Opcode.INVOKE_DIRECT || code[at].opcode == Opcode.INVOKE_DIRECT_RANGE) &&
+            "${(code[at] as ReferenceInstruction).reference}" == init
+    }
+    val call = calls.singleOrNull() ?: return null
+    val handed = callRegisters(code[call])
+    if (handed.size != 5) return null
+    val (senderRegister, messageRegister) = handed[1] to handed[2]
+    val window = (call - BUILD_WINDOW).coerceAtLeast(0) until call
+    val messages = window.mapNotNull { at ->
+        val read = fieldOf(code[at], Opcode.IGET_OBJECT, item, STRING) ?: return@mapNotNull null
+        if ((code[at] as TwoRegisterInstruction).registerA == messageRegister) read else null
+    }.distinctBy { "$it" }
+    val message = messages.singleOrNull() ?: return null
+    val made = window.lastOrNull { at ->
+        code[at].opcode == Opcode.NEW_INSTANCE && (code[at] as OneRegisterInstruction).registerA == senderRegister &&
+            "${(code[at] as ReferenceInstruction).reference}" == senderType
+    } ?: return null
+    val construct = code.getOrNull(made + 1)?.takeIf { it.opcode == Opcode.INVOKE_DIRECT } ?: return null
+    val senderInit = (construct as ReferenceInstruction).reference as? MethodReference ?: return null
+    val constructed = callRegisters(construct)
+    if (senderInit.name != "<init>" || constructed.firstOrNull() != senderRegister) return null
+    val takes = senderInit.parameterTypes.map { it.toString() }
+    var user: FieldReference? = null
+    var time: FieldReference? = null
+    val userType: String
+    if (takes.isEmpty()) {
+        if (constructed.size != 1) return null
+        val users = (made + 2 until call).mapNotNull { at ->
+            fieldOf(code[at], Opcode.IPUT_OBJECT, senderType)?.takeIf { (code[at] as TwoRegisterInstruction).registerB == senderRegister }
+        }.distinctBy { "$it" }
+        val times = (made + 2 until call).mapNotNull { at ->
+            fieldOf(code[at], Opcode.IPUT_WIDE, senderType, "J")?.takeIf { (code[at] as TwoRegisterInstruction).registerB == senderRegister }
+        }.distinctBy { "$it" }
+        user = users.singleOrNull() ?: return null
+        time = times.singleOrNull() ?: return null
+        userType = user.type
+    } else {
+        if (senderInit.definingClass != senderType || takes.size != 2 || !takes[0].startsWith("L") || takes[1] != "J") return null
+        if (constructed.size != 4) return null
+        val userRegister = constructed[1]
+        val cast = (made downTo 0).firstOrNull { at ->
+            code[at].opcode == Opcode.CHECK_CAST && (code[at] as OneRegisterInstruction).registerA == userRegister || code[at].writes(userRegister)
+        } ?: return null
+        if (code[cast].opcode != Opcode.CHECK_CAST || "${(code[cast] as ReferenceInstruction).reference}" != takes[0]) return null
+        userType = takes[0]
+    }
+    val before = (made - BUILD_WINDOW).coerceAtLeast(0) until call
+    val senders = before.mapNotNull { fieldOf(code[it], Opcode.IGET_OBJECT, item, "Ljava/util/List;") }.distinctBy { "$it" }
+    val sent = before.mapNotNull { fieldOf(code[it], Opcode.IGET_OBJECT, item, "Ljava/lang/Long;") }.distinctBy { "$it" }
+    if (senders.size != 1 || sent.size != 1) return null
+    return ReelMessage(
+        "${method.definingClass}->${method.name}", item, message, senders.single(), sent.single(),
+        senderType, senderInit, userType, user, time, info, init,
+    )
+}
+
+/**
+ * Finds how Instagram's Reels data source builds the reply info for a reel it pages in from a chat,
+ * out of the reel's own message id, sender and time (`LX/07NS;->A1Z` on 456.1's 386215122,
+ * `LX/0AY1;->A1j` on 457's 386314341), before anything changes. The info is the reply bar's, whose one
+ * constructor takes a sender, the message, a
+ * second String and a list, and exactly one method building one reads them off a reel item, the
+ * [collector]'s. Fails when any of it isn't so.
+ */
+internal fun BytecodePatchContext.findReelMessage(collector: ReelCollector, replies: ReplyBar): ReelMessage {
+    val item = collector.media.definingClass
+    val types = classDefBy(replies.info).methods.single { it.name == "<init>" }.parameterTypes.map { it.toString() }
+    if (types.size != 4 || types[1] != STRING || types[2] != STRING || types[3] != "Ljava/util/List;") {
+        refuse("${replies.info}'s constructor takes (${types.joinToString("")}), not a sender, two Strings and a list")
+    }
+    val senderType = types[0]
+    val builders = classesCalling(replies.info, "<init>").flatMap { it.methods }
+        .mapNotNull { readReelMessage(it, item, replies.info, replies.init, senderType) }
+    // Builders that read the same fields the same way agree; any other mix is a build this hasn't seen.
+    val ways = builders.distinctBy { listOf(it.message, it.senders, it.sent, it.user, it.time, it.senderInit, it.userType).joinToString(" ") }
+    val found = ways.singleOrNull()
+        ?: refuse("expected one way to build a ${replies.info} from a $item's own message, found ${ways.size}")
+    fun declared(field: FieldReference) = classDefByOrNull(field.definingClass)?.fields
+        ?.singleOrNull { it.name == field.name && it.type == field.type }
+    for (field in listOf(found.message, found.senders, found.sent)) {
+        val flags = declared(field)?.accessFlags
+        if (flags == null || !AccessFlags.PUBLIC.isSet(flags) || AccessFlags.STATIC.isSet(flags)) {
+            refuse("$field, a reel's own message, isn't a public instance field the extension can read")
+        }
+    }
+    for (field in listOfNotNull(found.user, found.time)) {
+        val flags = declared(field)?.accessFlags
+        if (flags == null || !AccessFlags.PUBLIC.isSet(flags) || AccessFlags.STATIC.isSet(flags) || AccessFlags.FINAL.isSet(flags)) {
+            refuse("$field, the sender of a reel's message, isn't a public field the extension can set")
+        }
+    }
+    if (found.user == null) {
+        val takes = found.senderInit.parameterTypes.map { it.toString() }
+        val made = classDefByOrNull(found.sender)?.methods?.singleOrNull { it.name == "<init>" && it.parameterTypes.map(Any::toString) == takes }
+        if (made == null || !AccessFlags.PUBLIC.isSet(made.accessFlags)) {
+            refuse("${found.senderInit}, the sender of a reel's message, isn't a public constructor the extension can call")
+        }
+    }
+    return found
+}
+
+/** [findReelMessage], or null with a warning, so the rest of the patch goes in without it. */
+internal fun BytecodePatchContext.findReelMessageOrWarn(collector: ReelCollector, replies: ReplyBar): ReelMessage? = try {
+    findReelMessage(collector, replies)
+} catch (refusal: PatchException) {
+    patchLog.warning("${refusal.message}. $PATCH goes in, but a reel past the chat's loaded messages keeps Instagram's reply bar.")
+    null
+}
+
+/**
+ * Writes the extension's [OWN_MESSAGE] bridge (#804): the reply info for a reel's own message in the
+ * chat, built as Instagram's data source builds it, from the message id, the first sender and the time
+ * the reel item carries, with an empty second String and list. Null when the reel carries no message,
+ * no sender or no time. Nothing is sent: the reply bar and its quick reactions only learn which message
+ * they answer. Also writes [CARRIES_MESSAGE], 1 when a reel item carries a message id and 0 for any other
+ * object, which "Stop after the chat's reels" uses to leave suggested reels out of a page past the chat's.
+ */
+internal fun BytecodePatchContext.buildRepliesFromReels(found: ReelMessage) {
+    // 456.1's sender is made empty and given the user and the time, 457's takes both in its constructor.
+    val sender = if (found.user != null && found.time != null) {
+        """
+            invoke-direct { v4 }, ${found.senderInit}
+            iput-object v1, v4, ${found.user}
+            iput-wide v2, v4, ${found.time}
+        """
+    } else {
+        "invoke-direct { v4, v1, v2, v3 }, ${found.senderInit}"
+    }
+    fillStub(
+        CHAT_REELS, "ownMessage", "Ljava/lang/Object;", 9,
+        """
+            check-cast p0, ${found.item}
+            iget-object v0, p0, ${found.message}
+            if-eqz v0, :none
+            invoke-virtual { v0 }, Ljava/lang/String;->isEmpty()Z
+            move-result v1
+            if-nez v1, :none
+            iget-object v1, p0, ${found.senders}
+            if-eqz v1, :none
+            invoke-interface { v1 }, Ljava/util/List;->isEmpty()Z
+            move-result v2
+            if-nez v2, :none
+            const/4 v2, 0x0
+            invoke-interface { v1, v2 }, Ljava/util/List;->get(I)Ljava/lang/Object;
+            move-result-object v1
+            instance-of v2, v1, ${found.userType}
+            if-eqz v2, :none
+            check-cast v1, ${found.userType}
+            iget-object v2, p0, ${found.sent}
+            if-eqz v2, :none
+            invoke-virtual { v2 }, Ljava/lang/Long;->longValue()J
+            move-result-wide v2
+            new-instance v4, ${found.sender}
+            $sender
+            new-instance v5, ${found.info}
+            const-string v6, ""
+            invoke-static { }, Ljava/util/Collections;->emptyList()Ljava/util/List;
+            move-result-object v7
+            invoke-direct { v5, v4, v0, v6, v7 }, ${found.init}
+            return-object v5
+            :none
+            const/4 v0, 0x0
+            return-object v0
+        """,
+    )
+    // A page past the chat's reels cut to them needs to tell the chat's reels from suggested ones.
+    fillStub(
+        CHAT_REELS, "carriesMessage", "I", 2,
+        """
+            instance-of v0, p0, ${found.item}
+            if-eqz v0, :none
+            check-cast p0, ${found.item}
+            iget-object v0, p0, ${found.message}
+            if-eqz v0, :none
+            invoke-virtual { v0 }, Ljava/lang/String;->isEmpty()Z
+            move-result v0
+            if-nez v0, :none
+            const/4 v0, 0x1
+            return v0
+            :none
+            const/4 v0, 0x0
+            return v0
         """,
     )
 }
@@ -1531,7 +1870,8 @@ internal fun BytecodePatchContext.findReplyPage(collector: ReelCollector, replie
  * chat's messages through [RECEIVED], shows a banner over the viewer when the other person wrote after
  * that reel; a tap goes back to the chat at that message. Nothing is sent. Also writes the extension's
  * bridges answering a message's time and whether an object is a message, from the fields the chat
- * history reads, and the controller's [VIEWER_SOURCE] and adapter.
+ * history reads, and the controller's viewer config and adapter. The extension reads the config's
+ * chat, so a reel tapped in a chat that opened as its Blend's gets the banner too (#804).
  */
 internal fun BytecodePatchContext.pointOutMessagesAfterReels(collector: ReelCollector, replies: ReplyBar, found: ReplyPage) {
     val hook = if (found.range) "invoke-static/range { v${found.controller} .. v${found.page} }" else "invoke-static { v${found.controller}, v${found.page} }"
@@ -1559,11 +1899,11 @@ internal fun BytecodePatchContext.pointOutMessagesAfterReels(collector: ReelColl
             return p0
         """,
     )
-    bridge("sourceOf", "Ljava/lang/Object;").addInstructions(
+    bridge("configOf", "Ljava/lang/Object;").addInstructions(
         0,
         """
             check-cast p0, $controller
-            iget-object p0, p0, ${replies.source}
+            ${configWalk("p0", replies.config)}
             return-object p0
         """,
     )

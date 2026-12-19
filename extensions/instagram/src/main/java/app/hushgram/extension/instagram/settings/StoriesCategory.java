@@ -14,6 +14,7 @@ import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragme
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.onFlip;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.priorityAccountsRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyBarRow;
+import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyCommentLineRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyMentionsLookRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyRingColorRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyRingCustomEndRow;
@@ -22,6 +23,7 @@ import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragme
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyRingThicknessRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storySeekBarLookRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storySeekBarPositionRow;
+import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storySkipLengthRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.storyTimeModeRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.uploadBitrateRow;
 import static app.hushgram.extension.instagram.settings.HushgramPreferenceFragment.uploadFrameRateRow;
@@ -63,6 +65,14 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.HIDE_STORY_RECAPS, L10n.t("Hide memories and recaps"),
                     L10n.t("Takes the memories, recaps, follow anniversaries and birthday cards Instagram makes out "
                             + "of the row of stories at the top of Home. Stories people post stay.")));
+            stories.add(toggle(context, Settings.HIDE_TRAY_LIVE, L10n.t("Hide lives in the Stories tray"),
+                    L10n.t("Takes accounts that are live right now out of the row of stories at the top of Home. "
+                            + "Pull down on Home to refresh after changing it.")));
+            stories.add(toggle(context, Settings.HIDE_WATCHED_STORIES, L10n.t("Hide stories you've watched"),
+                    L10n.t("Takes an account out of the row of stories at the top of Home once you've watched all its "
+                            + "stories, so the row and the stories it opens show only what's new. With View stories "
+                            + "anonymously on, turn on Gray out stories you've watched too. Pull down on Home to "
+                            + "refresh after changing it.")));
             stories.add(toggle(context, Settings.STOP_LOADING_STORIES, L10n.t("Stop loading stories and highlights"),
                     L10n.t("Nothing in the row of stories at the top of Home loads, your own story included, and "
                             + "highlights on profiles stay empty too. Saves data. A story ring on a profile or in a chat "
@@ -100,6 +110,11 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.HIDE_OTHER_STORY_RINGS, L10n.t("Hide rings outside the stories row"),
                     L10n.t("Takes the story and live rings off profile pictures on posts, comments, reels and "
                             + "profiles. The pictures stay, and so do the rings in the stories row.")));
+        }
+        if (build.contains(PatchFamily.SAVED_STORY_RINGS)) {
+            stories.add(toggle(context, Settings.SAVED_STORY_RINGS, L10n.t("Story rings on saved posts"),
+                    L10n.t("Posts you saved show the story ring around the author's picture, like Home does, and a tap "
+                            + "on it opens their story. It only uses stories Instagram has already loaded.")));
         }
         if (build.contains(PatchFamily.SMOOTH_STORY_OPEN)) {
             stories.add(toggle(context, Settings.SMOOTH_STORY_OPEN, L10n.t("Smooth story opening"),
@@ -152,9 +167,19 @@ final class StoriesCategory {
             }
         }
         if (build.contains(PatchFamily.FULL_SCREEN_BARS)) {
+            stories.add(toggle(context, Settings.FULL_SCREEN_STORIES, L10n.t("Full screen stories"),
+                    L10n.t("Hides the status bar and the navigation bar while a story shows. Swipe in from the edge "
+                            + "to bring them back for a moment.")));
             stories.add(toggle(context, Settings.FILL_STORY_SCREEN, L10n.t("Stories fill the screen"),
                     L10n.t("On a tall screen a story covers the whole screen, with the reply bar on top of it like "
                             + "on shorter phones, instead of a rounded card above the bar.")));
+            // The menu row rides on Download any story's menu hooks (#845).
+            if (build.contains(PatchFamily.STORY_DOWNLOAD)) {
+                stories.add(toggle(context, Settings.WHOLE_STORY_IN_STORY_MENU, L10n.t("Whole story in the story menu"),
+                        L10n.t("Adds Show the whole story to the menu a story's three dots open while Stories fill the "
+                                + "screen is on. A tap fits that story inside the screen until the next one. Fill the "
+                                + "screen there fills it again.")));
+            }
         }
         if (build.contains(PatchFamily.AMBIENT_LIGHT)) {
             stories.add(onFlip(toggle(context, Settings.AMBIENT_LIGHT_STORIES, L10n.t("Ambient light in stories"),
@@ -176,11 +201,32 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.START_STORIES_WITH_SOUND, L10n.t("Start stories with sound"),
                     L10n.t("Stories open with their sound on, the same as tapping Instagram's speaker. Your phone's "
                             + "ringer and volume still count, so on silent or with the volume down, stories stay quiet.")));
+            stories.add(toggle(context, Settings.START_STORIES_ON_SILENT, L10n.t("Even on silent"),
+                    L10n.t("Stories open with sound with the phone on silent or vibrate too. Only the media "
+                            + "volume counts.")));
         }
         if (build.contains(PatchFamily.STORY_SWIPE_REPLY)) {
             stories.add(toggle(context, Settings.STOP_STORY_SWIPE_REPLY, L10n.t("Stop swipe up to reply"),
                     L10n.t("A swipe up on someone's story no longer opens the reply box and its reactions. "
                             + "Tap Send message to reply.")));
+            // Rides on Stop swipe up to reply's patch, the story gesture patch (#887).
+            stories.add(toggle(context, Settings.STOP_STORY_SIDE_TAPS, L10n.t("Stop story side taps"),
+                    L10n.t("A tap on the left or right of a story no longer moves to the one before or after, "
+                            + "and the story keeps playing. Swipe to go to the next person's stories.")));
+            // These play the story through Seek bar on stories' player stubs as well (#887).
+            if (build.contains(PatchFamily.STORY_SEEK_BAR)) {
+                stories.add(toggle(context, Settings.STORY_MIDDLE_TAP_PAUSE, L10n.t("Tap the middle to pause"),
+                        L10n.t("A tap in the middle of a story pauses it, and a pause mark shows there. Another tap "
+                                + "in the middle plays it on.")));
+                stories.add(toggle(context, Settings.STORY_DOUBLE_TAP_SKIP, L10n.t("Double tap to skip on stories"),
+                        L10n.t("A double tap on the left of a video story goes back and on the right goes ahead, as "
+                                + "far as Skip length says. A single tap there waits a moment before it moves to "
+                                + "another story.")));
+                stories.add(storySkipLengthRow(context));
+                stories.add(toggle(context, Settings.STORY_MOVE_BUTTONS, L10n.t("Previous and next story buttons"),
+                        L10n.t("Puts a button on the left and right edges of a story that moves to the story before "
+                                + "or after. They work with Stop story side taps on too.")));
+            }
         }
         if (build.contains(PatchFamily.STORY_REPLY_BOX)) {
             stories.add(onFlip(toggle(context, Settings.HIDE_STORY_REPLY_BOX, L10n.t("Hide the reply box on stories"),
@@ -195,6 +241,10 @@ final class StoriesCategory {
             stories.add(onFlip(toggle(context, Settings.HIDE_STORY_SHARE_BUTTON, L10n.t("Hide the Share button on stories"),
                     L10n.t("Takes the paper plane off the bottom of other people's stories. No empty space is "
                             + "left behind.")), StoryReplyBox::switchChanged));
+            stories.add(onFlip(toggle(context, Settings.HIDE_STORY_COMMENTS, L10n.t("Hide comments on stories"),
+                    L10n.t("Takes the comments floating over stories off them, along with the faces of the people "
+                            + "who wrote them. The Comment button still opens them.")), StoryReplyBox::switchChanged));
+            stories.add(onFlip(storyCommentLineRow(context), StoryReplyBox::switchChanged));
         }
         if (build.contains(PatchFamily.GLASS_CHAT)) {
             stories.add(toggle(context, Settings.GLASS_STORY_REPLY_BOX, L10n.t("Glass reply box on stories"),
@@ -205,6 +255,13 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.KEEP_STORY_BUTTONS_BELOW, L10n.t("Keep story buttons below the story"),
                     L10n.t("With a large font or display size, the reply box and buttons at the bottom of a story "
                             + "sit in the space under it instead of covering the story.")));
+            // Rides on Keep story buttons below the story's patch, which already moves the row (#902).
+            stories.add(toggle(context, Settings.STORY_CONTROLS_OFF_STORY, L10n.t("Move story controls off the story"),
+                    L10n.t("Where a story leaves black space above and below it, the name and progress bar move up "
+                            + "into it and the reply box moves down to the bottom.")));
+            stories.add(toggle(context, Settings.STORY_PROGRESS_ABOVE_NAME, L10n.t("Progress bar above the name"),
+                    L10n.t("When the name and progress bar move up, the progress bar stays on top with the name "
+                            + "under it.")));
         }
         if (build.contains(PatchFamily.STORY_TIME)) {
             stories.add(toggle(context, Settings.SHOW_STORY_TIME, L10n.t("Show a story's exact time"),
@@ -224,11 +281,20 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.HIDE_STORY_FOLLOW, L10n.t("Hide Follow on stories"),
                     L10n.t("Takes the Follow button off the top of stories from accounts you don't follow. "
                             + "The name, time and menu stay.")));
+            stories.add(toggle(context, Settings.HIDE_STORY_CAMERA_CREDIT, L10n.t("Hide camera credits on stories"),
+                    L10n.t("Takes the line naming the camera tool or effect a story was made with, like Layout or "
+                            + "Boomerang, out from under the name. The story stays.")));
+            stories.add(toggle(context, Settings.HIDE_STORY_TRANSLATION, L10n.t("Hide See translation on stories"),
+                    L10n.t("Takes the See translation line out from under a story's name. The story stays as it was "
+                            + "posted.")));
         }
         if (build.contains(PatchFamily.STORY_SEEN)) {
             stories.add(toggle(context, Settings.VIEW_STORIES_ANONYMOUSLY, L10n.t("View stories anonymously"),
                     L10n.t("Instagram isn't told which stories you watch, so you stay off their viewer lists. "
                             + "Replying or reacting still shows you, and stories you've watched keep showing as new.")));
+            stories.add(toggle(context, Settings.MARK_STORY_SEEN_ON_LIKE_OR_REPLY, L10n.t("Mark a story seen when you like or reply"),
+                    L10n.t("While you view anonymously, liking a story, replying to it or sending it a quick reaction "
+                            + "puts you on that story's viewer list first. The other stories stay hidden.")));
             stories.add(toggle(context, Settings.MARK_STORIES_SEEN, L10n.t("Mark as seen button"),
                     L10n.t("Adds an eye button to the top of each story while you view anonymously. Tap it to show up "
                             + "on that story's viewer list. The other stories stay hidden.")));
@@ -280,6 +346,9 @@ final class StoriesCategory {
             stories.add(toggle(context, Settings.STORY_VIEWERS, L10n.t("Keep story viewers"),
                     L10n.t("Each time you open who viewed one of your stories, the list is kept on this phone and set "
                             + "beside your followers. Nothing extra is asked of Instagram. Turn it off and it stops at once.")));
+            stories.add(toggle(context, Settings.STORY_VIEWERS_SEARCH, L10n.t("Search bar in the viewer list"),
+                    L10n.t("Puts a Search viewers bar at the top of the list of who viewed your story. It searches "
+                            + "the viewers kept on this phone, the ones Instagram has listed so far.")));
             Preference viewers = storyViewersRow(context);
             stories.add(viewers);
             HushgramPreferenceFragment.Row clear = new HushgramPreferenceFragment.Row(context);

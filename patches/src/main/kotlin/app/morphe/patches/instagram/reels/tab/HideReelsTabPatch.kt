@@ -21,6 +21,7 @@ import app.morphe.patches.instagram.misc.flags.answerFlagLoads
 import app.morphe.patches.instagram.misc.flags.findFlagLoads
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -45,7 +46,8 @@ internal const val PAGER_START = "$REELS_TAB->startAtTab(I)Z"
  */
 // 451: 0x8104dd00051545. 452 moved it to 0x8104d5000514d5, 453 to 0x8104c700051499, 454 to 0x8104a90005146d
 // 455 to 0x8104a000051441 and 456 to 0x81049c0005141d, in the same tab switch.
-internal const val PAGER_START_FLAG = 0x81049c0005141dL
+// 457 moved it from 456's 0x81049c0005141d.
+internal const val PAGER_START_FLAG = 0x8104960005141aL
 
 /** The names Instagram's tab enum gives Reels and Home, and the module name only its Reels tab carries. */
 internal const val REELS = "CLIPS"
@@ -101,12 +103,15 @@ val hideReelsTabPatch = bytecodePatch(
         val search = findSearchButton(tabs)
         val home = findHomeTab(tabs)
         val badge = findMessagesBadge()
+        // Log out in Home's menu is left out alone when a build moved Instagram's own Log out.
+        val logout = findHomeLogout()
         hideReelsTab(tabs)
         hideHomeHeaderButtons(header)
         keepChevronRoom(chevron)
         addSearchButton(search)
         hideHomeTab(home)
         hideMessagesBadge(badge)
+        logout?.let { writeHomeLogout(it) }
         enableStatus("reelsTab")
     }
 }
@@ -275,7 +280,7 @@ private fun FieldReference.sameField(other: FieldReference): Boolean =
 
 private fun Method.describe(): String = "$definingClass->$name"
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.stringLoaded(): String? =
     if (opcode != Opcode.CONST_STRING && opcode != Opcode.CONST_STRING_JUMBO) null

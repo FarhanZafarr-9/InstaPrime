@@ -23,6 +23,7 @@ public final class FamilyNames {
     public static final String BUILD_EXPIRED_POPUP = "Remove build expired popup";
     public static final String RESTORE_TRUST = "Restore trust on re-signed builds";
     public static final String WITHOUT_PLAY_SERVICES = "Run without Play services";
+    public static final String GMS_CORE_SUPPORT = "GmsCore support";
     public static final String REMOVE_AD_ID = "Remove the advertising ID";
     public static final String REEL_WATCH_HISTORY = "Don't send reel watch history";
     public static final String FEED_VIEW_HISTORY = "Don't send feed view history";
@@ -86,6 +87,7 @@ public final class FamilyNames {
     public static final String EXPLORE_MENU = "Explore without personalization";
     public static final String NOTES_ROW = "Hide the notes row";
     public static final String SPLIT_NOTES_ROW = "Split the notes row";
+    public static final String INBOX_TABS = "Primary and General tabs";
     public static final String INBOX_SEARCH = "Hide the search bar in Messages";
     public static final String INBOX_SUGGESTIONS = "Hide suggested accounts in DMs";
     public static final String NEW_MESSAGE = "Hide New message button and suggestions";
@@ -111,6 +113,8 @@ public final class FamilyNames {
     public static final String FONT = "Font";
     public static final String NOTIFICATION_GROUPS = "Group Instagram's notifications";
     public static final String HDR_BOOST = "Turn off HDR brightness boosts";
+    public static final String HDR_PHOTOS = "Keep HDR on photo uploads";
+    public static final String HDR_VIDEOS = "Keep HDR on video uploads";
     public static final String STOP_LOOPING = "Stop videos looping";
     public static final String BACKGROUND_PLAY = "Keep playing in the background";
     public static final String MEDIA_CACHE = "Clear the media cache";
@@ -125,6 +129,7 @@ public final class FamilyNames {
     public static final String PROFILE_GRID_JUMP = "Jump a profile's posts to a date";
     public static final String PROFILE_REEL_SORT = "Sort reels on profiles";
     public static final String PROFILE_FOLLOW_COUNTS = "Hide Followers and Following on profiles";
+    public static final String ACTIVITY_SELECT_ALL = "Select all in Your activity";
     public static final String COMMENT_COPY = "Copy comment";
     public static final String COMMENT_PHOTO = "Save comment photo";
     public static final String PROFILE_PICTURE = "Save profile picture";
@@ -132,6 +137,11 @@ public final class FamilyNames {
     public static final String HIDE_COMMENTS = "Hide comments";
     public static final String COMMENT_EMOJI_ROW = "Hide the comment emoji row";
     public static final String COMMENT_KEYBOARD = "Open comments without the keyboard";
+    public static final String COMMENT_PHOTO_BACK = "Back closes the comment photo";
+    public static final String COMMENT_TAP_REPLY = "Don't reply on comment tap";
+    public static final String COMMENT_GIF_FULL_SCREEN = "Open comment GIFs full screen";
+    public static final String COMMENT_PHOTO_ZOOM = "Zoom comment photos";
+    public static final String COMMENT_TRANSLATE = "Translate comments automatically";
     public static final String COMMENT_GIFS = "Hide GIFs in comments";
     public static final String COMMENT_SEARCH = "Search comments";
     public static final String FEED_FOLLOW = "Hide Follow on feed posts";
@@ -146,6 +156,7 @@ public final class FamilyNames {
     public static final String EXPAND_CAPTIONS = "Expand captions";
     public static final String FEED_AUDIO_ICON = "Hide the audio icon on posts";
     public static final String FEED_AUTO_SCROLL = "Auto scroll in Home";
+    public static final String BLOCKED_POSTS = "Hide posts when you block someone";
     public static final String HOME_TOP_BAR = "Keep Home's top bar";
     public static final String REEL_DECLUTTER = "Clean up Reels";
     public static final String KEEP_REELS_TOP_BAR = "Keep the Reels top bar";
@@ -159,6 +170,8 @@ public final class FamilyNames {
     public static final String AI_LABELED_REELS = "Hide AI-labeled reels";
     public static final String CAPTION_WORD_REELS = "Hide reels by caption words";
     public static final String LOW_VIEW_REELS = "Hide reels with few views";
+    public static final String SEEN_REELS = "Hide reels you've seen";
+    public static final String SAVED_STORY_RINGS = "Story rings on saved posts";
     public static final String KEEP_REEL_SPEED = "Keep the reel speed";
     public static final String REEL_ABOVE_COMMENTS = "Control the reel above comments";
     public static final String REEL_LINKS = "Open reel links on that reel";
@@ -191,12 +204,14 @@ public final class FamilyNames {
     }
     public static final String SCREENSHOT_REPORTS = "Don't report screenshots";
     public static final String BLEND_VISITS = "Don't report Blend visits";
+    public static final String GHOST_ACTIONS = "Block likes, replies and posts in Ghost mode";
     public static final String SCREENSHOT_BLOCK = "Allow screenshots";
     public static final String KEEP_IN_CHAT = "Keep in chat";
     public static final String VIEW_ONCE_MARK = "Mark one-time photos and videos";
     public static final String CHAT_REELS = "Swipe through a chat's reels";
     public static final String CHAT_MEDIA_WALK = "Swipe through a chat's photos and posts";
     public static final String CHAT_HISTORY = "Chat history tools";
+    public static final String CHAT_BUTTON_LINKS = "Copy links from chat buttons";
     public static final String PREVIEW_CHATS = "Preview chats";
     public static final String ASK_BEFORE_CALL = "Ask before a call";
     public static final String KINDNESS_REMINDER = "Hide the Community Standards reminder";

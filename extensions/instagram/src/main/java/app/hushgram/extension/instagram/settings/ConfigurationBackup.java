@@ -33,6 +33,7 @@ import app.hushgram.extension.instagram.download.FileNameTemplate;
 import app.hushgram.extension.instagram.download.SaveFolder;
 import app.hushgram.extension.instagram.download.SavedProfiles;
 import app.hushgram.extension.instagram.direct.MessageBox;
+import app.hushgram.extension.instagram.explore.SearchDates;
 import app.hushgram.extension.instagram.feed.MenuItems;
 import app.hushgram.extension.instagram.profile.NotificationKinds;
 import app.hushgram.extension.instagram.profile.ProfileTabs;
@@ -167,10 +168,18 @@ public final class ConfigurationBackup {
         if (PatchFamily.STORY_PROGRESS_BAR.inBuild()) settings.put(Settings.STORY_BAR_THICKNESS.key, Settings.STORY_BAR_THICKNESS);
         if (PatchFamily.STORIES_TRAY.inBuild()) settings.put(Settings.TRAY_BADGE.key, Settings.TRAY_BADGE);
         if (PatchFamily.SPOOF_LOCATION.inBuild()) settings.put(Settings.SPOOF_LOCATION_PLACE.key, Settings.SPOOF_LOCATION_PLACE);
+        if (PatchFamily.EXPLORE_GRID.inBuild()) {
+            settings.put(Settings.SEARCH_DATE_FROM.key, Settings.SEARCH_DATE_FROM);
+            settings.put(Settings.SEARCH_DATE_TO.key, Settings.SEARCH_DATE_TO);
+        }
         if (PatchFamily.APP_PROXY.inBuild()) settings.put(Settings.APP_PROXY_SERVER.key, Settings.APP_PROXY_SERVER);
         if (PatchFamily.MEDIA_CACHE.inBuild()) settings.put(Settings.MEDIA_CACHE_LIMIT_MB.key, Settings.MEDIA_CACHE_LIMIT_MB);
+        if (PatchFamily.COMMENT_TRANSLATE.inBuild()) {
+            settings.put(Settings.AUTO_TRANSLATE_SKIP_LANGUAGES.key, Settings.AUTO_TRANSLATE_SKIP_LANGUAGES);
+        }
         if (PatchFamily.CAPTION_WORD_REELS.inBuild()) {
             settings.put(Settings.REELS_BLOCKED_WORDS.key, Settings.REELS_BLOCKED_WORDS);
+            settings.put(Settings.CAPTION_WORDS_AS_PATTERNS.key, Settings.CAPTION_WORDS_AS_PATTERNS);
             settings.put(Settings.REELS_KEPT_LANGUAGES.key, Settings.REELS_KEPT_LANGUAGES);
             settings.put(Settings.HIDE_CAPTION_WORD_COMMENTS.key, Settings.HIDE_CAPTION_WORD_COMMENTS);
             settings.put(Settings.HIDE_CAPTION_WORD_SEARCH.key, Settings.HIDE_CAPTION_WORD_SEARCH);
@@ -183,6 +192,13 @@ public final class ConfigurationBackup {
         if (PatchFamily.LOW_VIEW_REELS.inBuild()) {
             settings.put(Settings.MIN_REEL_VIEWS.key, Settings.MIN_REEL_VIEWS);
             settings.put(Settings.MIN_REEL_LIKES.key, Settings.MIN_REEL_LIKES);
+            settings.put(Settings.MAX_REEL_LIKES.key, Settings.MAX_REEL_LIKES);
+            settings.put(Settings.MIN_REEL_COMMENTS.key, Settings.MIN_REEL_COMMENTS);
+            settings.put(Settings.MAX_REEL_COMMENTS.key, Settings.MAX_REEL_COMMENTS);
+            settings.put(Settings.MIN_REEL_SHARES.key, Settings.MIN_REEL_SHARES);
+            settings.put(Settings.MAX_REEL_SHARES.key, Settings.MAX_REEL_SHARES);
+            settings.put(Settings.MIN_REEL_SAVES.key, Settings.MIN_REEL_SAVES);
+            settings.put(Settings.MAX_REEL_SAVES.key, Settings.MAX_REEL_SAVES);
             settings.put(Settings.MAX_REEL_VIEWS.key, Settings.MAX_REEL_VIEWS);
             settings.put(Settings.MIN_REEL_LIKES_PER_1000.key, Settings.MIN_REEL_LIKES_PER_1000);
             settings.put(Settings.MIN_REEL_COMMENTS_PER_1000.key, Settings.MIN_REEL_COMMENTS_PER_1000);
@@ -194,6 +210,9 @@ public final class ConfigurationBackup {
             if (PatchFamily.feedTypesInBuild()) settings.put(Settings.HIDE_LOW_VIEW_HOME.key, Settings.HIDE_LOW_VIEW_HOME);
         }
         if (PatchFamily.STORY_PRIORITY.inBuild()) settings.put(Settings.STORY_PRIORITY_ACCOUNTS.key, Settings.STORY_PRIORITY_ACCOUNTS);
+        if (PatchFamily.STORY_DOWNLOAD.inBuild() && PatchFamily.FULL_SCREEN_BARS.inBuild()) {
+            settings.put(Settings.WHOLE_STORY_IN_STORY_MENU.key, Settings.WHOLE_STORY_IN_STORY_MENU);
+        }
         if (PatchFamily.CALL_BLOCKER.inBuild()) {
             settings.put(Settings.CALL_BLOCK_MODE.key, Settings.CALL_BLOCK_MODE);
             settings.put(Settings.CALL_BLOCK_ACCOUNTS.key, Settings.CALL_BLOCK_ACCOUNTS);
@@ -260,6 +279,7 @@ public final class ConfigurationBackup {
         }
         if (PatchFamily.STORY_TIME.inBuild()) settings.put(Settings.STORY_TIME_MODE.key, Settings.STORY_TIME_MODE);
         if (PatchFamily.STORY_MENTIONS.inBuild()) settings.put(Settings.STORY_MENTIONS_LOOK.key, Settings.STORY_MENTIONS_LOOK);
+        if (PatchFamily.STORY_REPLY_BOX.inBuild()) settings.put(Settings.STORY_COMMENT_LINE.key, Settings.STORY_COMMENT_LINE);
         if (PatchFamily.CAROUSEL_ARROWS.inBuild()) settings.put(Settings.CAROUSEL_PILL_LOOK.key, Settings.CAROUSEL_PILL_LOOK);
         if (PatchFamily.EXPAND_CAPTIONS.inBuild()) settings.put(Settings.CAPTION_LINES.key, Settings.CAPTION_LINES);
         if (PatchFamily.FEED_SEEK_BAR.inBuild()) {
@@ -269,9 +289,14 @@ public final class ConfigurationBackup {
             settings.put(Settings.FEED_DOUBLE_TAP_SKIP_SECONDS.key, Settings.FEED_DOUBLE_TAP_SKIP_SECONDS);
             settings.put(Settings.FEED_SEEK_TIME.key, Settings.FEED_SEEK_TIME);
             settings.put(Settings.FEED_SEEK_TIME_LEFT.key, Settings.FEED_SEEK_TIME_LEFT);
+            settings.put(Settings.FEED_SEEK_TIME_UNDER_TAGS.key, Settings.FEED_SEEK_TIME_UNDER_TAGS);
+            settings.put(Settings.FEED_SEEK_TIME_TOP.key, Settings.FEED_SEEK_TIME_TOP);
         }
         if (PatchFamily.REEL_DOUBLE_TAP_SKIP.inBuild()) {
             settings.put(Settings.DOUBLE_TAP_SKIP_REELS_SECONDS.key, Settings.DOUBLE_TAP_SKIP_REELS_SECONDS);
+        }
+        if (PatchFamily.STORY_SWIPE_REPLY.inBuild()) {
+            settings.put(Settings.STORY_DOUBLE_TAP_SKIP_SECONDS.key, Settings.STORY_DOUBLE_TAP_SKIP_SECONDS);
         }
         if (PatchFamily.FEED_AUTO_SCROLL.inBuild()) {
             settings.put(Settings.FEED_AUTO_SCROLL_SECONDS.key, Settings.FEED_AUTO_SCROLL_SECONDS);
@@ -302,6 +327,8 @@ public final class ConfigurationBackup {
             settings.put(Settings.GLASS_TAB_BAR_CORNERS.key, Settings.GLASS_TAB_BAR_CORNERS);
             settings.put(Settings.GLASS_TAB_BAR_LIFT.key, Settings.GLASS_TAB_BAR_LIFT);
             settings.put(Settings.GLASS_TAB_BAR_REELS_HIDE.key, Settings.GLASS_TAB_BAR_REELS_HIDE);
+            settings.put(Settings.GLASS_TAB_BAR_TINT.key, Settings.GLASS_TAB_BAR_TINT);
+            settings.put(Settings.GLASS_TAB_BAR_TINT_CUSTOM.key, Settings.GLASS_TAB_BAR_TINT_CUSTOM);
         }
         if (PatchFamily.GLASS_CHAT.inBuild()) {
             settings.put(Settings.GLASS_CHAT_TOP_BAR_OPACITY.key, Settings.GLASS_CHAT_TOP_BAR_OPACITY);
@@ -330,7 +357,10 @@ public final class ConfigurationBackup {
             settings.put(Settings.REEL_NOT_INTERESTED_BUTTON.key, Settings.REEL_NOT_INTERESTED_BUTTON);
             settings.put(Settings.REEL_BLOCK_BUTTON.key, Settings.REEL_BLOCK_BUTTON);
             settings.put(Settings.HIDE_SOUND_REELS.key, Settings.HIDE_SOUND_REELS);
+            // Also on Home: its row shows only with Home's reads in the build.
+            if (PatchFamily.feedTypesInBuild()) settings.put(Settings.HIDE_SOUND_HOME.key, Settings.HIDE_SOUND_HOME);
             settings.put(Settings.TEXT_BUTTON_ON_REELS.key, Settings.TEXT_BUTTON_ON_REELS);
+            settings.put(Settings.WHOLE_REEL_IN_REEL_MENU.key, Settings.WHOLE_REEL_IN_REEL_MENU);
             if (PatchFamily.KEEP_REEL_SPEED.inBuild()) {
                 settings.put(Settings.SPEED_BUTTON_ON_REELS.key, Settings.SPEED_BUTTON_ON_REELS);
                 settings.put(Settings.SPEED_IN_REEL_MENU.key, Settings.SPEED_IN_REEL_MENU);
@@ -373,11 +403,13 @@ public final class ConfigurationBackup {
             settings.put(Settings.DOWNLOAD_SKIP_SAVED.key, Settings.DOWNLOAD_SKIP_SAVED);
             // The switch only, like the one above. The list itself stays on the phone and is never exported.
             settings.put(Settings.VIEWING_HISTORY.key, Settings.VIEWING_HISTORY);
+            settings.put(Settings.VIEWING_HISTORY_DAYS.key, Settings.VIEWING_HISTORY_DAYS);
             settings.put(Settings.SEND_DOWNLOADS_TO_APP.key, Settings.SEND_DOWNLOADS_TO_APP);
             settings.put(Settings.DOWNLOAD_QUALITY.key, Settings.DOWNLOAD_QUALITY);
             settings.put(Settings.SAVE_FOLDER.key, Settings.SAVE_FOLDER);
             settings.put(Settings.SAVE_FOLDER_PER_ACCOUNT.key, Settings.SAVE_FOLDER_PER_ACCOUNT);
             settings.put(Settings.SAVE_NAME_BY_POST.key, Settings.SAVE_NAME_BY_POST);
+            settings.put(Settings.SAVE_POST_DATE.key, Settings.SAVE_POST_DATE);
             settings.put(Settings.SAVE_PHOTO_METADATA.key, Settings.SAVE_PHOTO_METADATA);
             settings.put(Settings.SAVE_PHOTO_SCRUB.key, Settings.SAVE_PHOTO_SCRUB);
             settings.put(Settings.FILENAME_TEMPLATE.key, Settings.FILENAME_TEMPLATE);
@@ -400,7 +432,11 @@ public final class ConfigurationBackup {
         settings.put(Settings.HIDE_DM_COMPOSE_BUTTON.key, Settings.HIDE_DM_COMPOSE_BUTTON);
         settings.put(Settings.SETTINGS_BUTTON_IN_DM_HEADER.key, Settings.SETTINGS_BUTTON_IN_DM_HEADER);
         settings.put(Settings.SETTINGS_LIGHT_LOOK.key, Settings.SETTINGS_LIGHT_LOOK);
+        settings.put(Settings.SETTINGS_FOLLOW_DARK_MODE.key, Settings.SETTINGS_FOLLOW_DARK_MODE);
         settings.put(Settings.SETTINGS_INSTAGRAM_LOOK.key, Settings.SETTINGS_INSTAGRAM_LOOK);
+        settings.put(Settings.SETTINGS_MATERIAL_SWITCHES.key, Settings.SETTINGS_MATERIAL_SWITCHES);
+        // The name only. The logo can be a picture kept on this phone, so it stays here (#872).
+        settings.put(Settings.SETTINGS_HEADER_NAME.key, Settings.SETTINGS_HEADER_NAME);
         settings.put(Settings.DATE_SETTINGS_EXPORT.key, Settings.DATE_SETTINGS_EXPORT);
         return settings;
     }
@@ -584,7 +620,7 @@ public final class ConfigurationBackup {
             return given < number.minimum() || given > number.maximum() ? null : value;
         }
         int longest = setting == Settings.REELS_BLOCKED_WORDS || setting == Settings.REELS_KEPT_LANGUAGES
-                || setting == Settings.STORY_PRIORITY_ACCOUNTS || setting == Settings.FRIENDS_TAB_PICKS
+                || setting == Settings.AUTO_TRANSLATE_SKIP_LANGUAGES || setting == Settings.STORY_PRIORITY_ACCOUNTS || setting == Settings.FRIENDS_TAB_PICKS
                 || setting == Settings.CALL_BLOCK_ACCOUNTS || setting == Settings.HIDDEN_SETTINGS_ROWS
                 || setting == Settings.MUTED_NOTIFICATION_CHANNELS || setting == Settings.HIDDEN_NOTIFICATION_KINDS
                 || setting == Settings.HIDE_MESSAGE_ACTIONS || setting == Settings.MORE_MESSAGE_ACTIONS ? MAX_WORDS_TEXT : MAX_TEXT;
@@ -640,8 +676,12 @@ public final class ConfigurationBackup {
         if (setting == Settings.SHARING_DOMAIN) return SharingDomain.normalize(text) != null;
         // The row saves the header text cleaned, so a file holds it that way or blank.
         if (setting == Settings.HEADER_TEXT) return text.equals(HeaderText.clean(text));
+        // The settings page name saves the same way, a little shorter (#872).
+        if (setting == Settings.SETTINGS_HEADER_NAME) return text.equals(SettingsHeader.cleanName(text));
         // The Place row keeps what was typed, spaces too, and takes blank as no place.
         if (setting == Settings.SPOOF_LOCATION_PLACE) return text.trim().isEmpty() || SpoofLocation.parse(text) != null;
+        // The From and To rows save a day as yyyy-MM-dd, or blank for today (#898).
+        if (setting == Settings.SEARCH_DATE_FROM || setting == Settings.SEARCH_DATE_TO) return SearchDates.isDay(text);
         // The row saves the server as host:port, so a file holds it that way or blank.
         if (setting == Settings.APP_PROXY_SERVER) return text.equals(AppProxy.normalize(text));
         // The row saves the custom color as #RRGGBB, so a file holds it that way or blank.
@@ -650,6 +690,8 @@ public final class ConfigurationBackup {
         if (setting == Settings.STORY_RING_CUSTOM || setting == Settings.STORY_RING_CUSTOM_END) {
             return text.isEmpty() || text.equals(CustomAccent.normalize(text));
         }
+        // And the glass tab bar's custom tint (#875).
+        if (setting == Settings.GLASS_TAB_BAR_TINT_CUSTOM) return text.isEmpty() || text.equals(CustomAccent.normalize(text));
         if (setting == Settings.TAB_ORDER) return text.equals(TabOrder.join(TabOrder.parse(text)));
         // The share sheet buttons to leave out, as Instagram's names for them with commas between.
         if (setting == Settings.HIDDEN_SHARE_SHEET_BUTTONS) {
@@ -680,6 +722,7 @@ public final class ConfigurationBackup {
         }
         // The words Hide reels by caption words looks for: any text without control characters but line breaks.
         if (setting == Settings.REELS_BLOCKED_WORDS || setting == Settings.REELS_KEPT_LANGUAGES
+                || setting == Settings.AUTO_TRANSLATE_SKIP_LANGUAGES
                 || setting == Settings.STORY_PRIORITY_ACCOUNTS || setting == Settings.FRIENDS_TAB_PICKS
                 || setting == Settings.CALL_BLOCK_ACCOUNTS) {
             return blockedWordsAllowed(text);

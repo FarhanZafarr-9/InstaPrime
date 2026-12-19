@@ -23,6 +23,7 @@ import app.morphe.patches.instagram.misc.flags.answerFlagLoads
 import app.morphe.patches.instagram.misc.flags.findFlagLoads
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -51,7 +52,8 @@ internal const val STORY_ITEM = "Lcom/instagram/model/reels/ReelItem;"
  * 455 from 454's 0x81140e00016c91 (05R0.A0I on 386113969), and 456 from 455's 0x8113f600016d4f (06Q7.A0J on
  * 386214574).
  */
-internal const val RELATIVE_HEADER_FLAG = 0x8113d100016dbeL
+// 457 moved it from 456's 0x8113d100016dbe.
+internal const val RELATIVE_HEADER_FLAG = 0x8113a700016d88L
 
 private const val STRING = "Ljava/lang/String;"
 
@@ -177,7 +179,7 @@ internal fun BytecodePatchContext.showStoryTime(sites: StoryTimeSites) {
     answerFlagLoads(listOf(sites.header to RELATIVE_HEADER))
 }
 
-private fun Method.instructions(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.instructions(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.methodReference(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference
 

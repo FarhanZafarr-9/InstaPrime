@@ -16,6 +16,7 @@ import app.morphe.patches.instagram.direct.messagebox.messageBoxPatch
 import app.morphe.patches.instagram.direct.glass.glassChatPatch
 import app.morphe.patches.instagram.direct.header.centerChatNamePatch
 import app.morphe.patches.instagram.direct.plusmenu.chatPlusMenuPatch
+import app.morphe.patches.instagram.direct.ghost.blockGhostActionsPatch
 import app.morphe.patches.instagram.feed.confirm.askBeforeLikePatch
 import app.morphe.patches.instagram.feed.confirm.askBeforeRefreshPatch
 import app.morphe.patches.instagram.profile.follow.askBeforeFollowPatch
@@ -28,6 +29,7 @@ import app.morphe.patches.instagram.direct.presence.shorterActiveNowPatch
 import app.morphe.patches.instagram.direct.lock.lockMessagesPatch
 import app.morphe.patches.instagram.stories.live.viewLiveAnonymouslyPatch
 import app.morphe.patches.instagram.direct.history.chatHistoryPatch
+import app.morphe.patches.instagram.direct.buttonlinks.chatButtonLinksPatch
 import app.morphe.patches.instagram.direct.preview.previewChatsPatch
 import app.morphe.patches.instagram.direct.keep.keepInChatPatch
 import app.morphe.patches.instagram.direct.mediawalk.chatMediaWalkPatch
@@ -36,6 +38,7 @@ import app.morphe.patches.instagram.direct.screenshots.allowScreenshotsPatch
 import app.morphe.patches.instagram.direct.screenshots.dontReportScreenshotsPatch
 import app.morphe.patches.instagram.direct.notes.hideNotesRowPatch
 import app.morphe.patches.instagram.direct.tray.splitNotesRowPatch
+import app.morphe.patches.instagram.direct.inboxtabs.inboxTabsPatch
 import app.morphe.patches.instagram.direct.search.hideInboxSearchPatch
 import app.morphe.patches.instagram.direct.newmessage.hideNewMessagePatch
 import app.morphe.patches.instagram.direct.presence.hideActiveStatusPatch
@@ -54,8 +57,14 @@ import app.morphe.patches.instagram.explore.recent.showAllRecentSearchesPatch
 import app.morphe.patches.instagram.feed.back.backLeavesHomePatch
 import app.morphe.patches.instagram.feed.place.keepHomePlacePatch
 import app.morphe.patches.instagram.feed.commentkeyboard.commentKeyboardPatch
+import app.morphe.patches.instagram.feed.commentphotoback.commentPhotoBackPatch
+import app.morphe.patches.instagram.feed.commentphotoback.commentPhotoZoomPatch
+import app.morphe.patches.instagram.feed.commenttap.commentGifFullScreenPatch
+import app.morphe.patches.instagram.feed.commenttap.commentTapReplyPatch
+import app.morphe.patches.instagram.feed.commenttranslate.autoTranslateCommentsPatch
 import app.morphe.patches.instagram.feed.audioicon.feedAudioIconPatch
 import app.morphe.patches.instagram.feed.autoscroll.feedAutoScrollPatch
+import app.morphe.patches.instagram.feed.blocked.blockedPostsPatch
 import app.morphe.patches.instagram.feed.captions.expandCaptionsPatch
 import app.morphe.patches.instagram.feed.captions.hideCaptionsPatch
 import app.morphe.patches.instagram.feed.commentgifs.hideCommentGifsPatch
@@ -76,6 +85,8 @@ import app.morphe.patches.instagram.feed.time.showPostTimePatch
 import app.morphe.patches.instagram.feed.viewhistory.dontSendFeedViewHistoryPatch
 import app.morphe.patches.instagram.media.background.backgroundPlayPatch
 import app.morphe.patches.instagram.media.hdr.turnOffHdrBoostsPatch
+import app.morphe.patches.instagram.media.hdr.keepHdrOnPhotoUploadsPatch
+import app.morphe.patches.instagram.media.hdr.keepHdrOnVideoUploadsPatch
 import app.morphe.patches.instagram.media.loop.stopVideoLoopingPatch
 import app.morphe.patches.instagram.misc.cache.clearMediaCachePatch
 import app.morphe.patches.instagram.misc.location.spoofLocationPatch
@@ -101,6 +112,7 @@ import app.morphe.patches.instagram.download.voice.downloadVoiceMessagesPatch
 import app.morphe.patches.instagram.misc.emoji.emojiStylePatch
 import app.morphe.patches.instagram.misc.externalbrowser.openLinksExternallyPatch
 import app.morphe.patches.instagram.misc.font.fontPatch
+import app.morphe.patches.instagram.misc.gmscore.gmsCoreSupportPatch
 import app.morphe.patches.instagram.misc.icon.pickAppIconPatch
 import app.morphe.patches.instagram.misc.playservices.withoutPlayServicesPatch
 import app.morphe.patches.instagram.misc.resignedtrust.restoreTrustPatch
@@ -128,6 +140,7 @@ import app.morphe.patches.instagram.reels.autoscroll.keepReelsAutoScrollPatch
 import app.morphe.patches.instagram.reels.blur.blurReelBarsPatch
 import app.morphe.patches.instagram.reels.captionwords.hideCaptionWordReelsPatch
 import app.morphe.patches.instagram.reels.lowviews.hideLowViewReelsPatch
+import app.morphe.patches.instagram.reels.seen.hideSeenReelsPatch
 import app.morphe.patches.instagram.reels.cleanup.cleanUpReelsPatch
 import app.morphe.patches.instagram.reels.doubletap.turnOffDoubleTapLikePatch
 import app.morphe.patches.instagram.reels.origin.findReelOriginPatch
@@ -137,6 +150,7 @@ import app.morphe.patches.instagram.feed.edits.hideEditsLabelPatch
 import app.morphe.patches.instagram.feed.headerline.hideHeaderLinePatch
 import app.morphe.patches.instagram.feed.homereels.homeReelsBelowNamePatch
 import app.morphe.patches.instagram.profile.followcounts.hideProfileFollowCountsPatch
+import app.morphe.patches.instagram.profile.activityselectall.activitySelectAllPatch
 import app.morphe.patches.instagram.feed.menuitems.menuItemsPatch
 import app.morphe.patches.instagram.feed.savemenu.saveInPostMenuPatch
 import app.morphe.patches.instagram.feed.watchagain.watchAgainInFeedPatch
@@ -170,6 +184,7 @@ import app.morphe.patches.instagram.stories.follow.hideStoryFollowPatch
 import app.morphe.patches.instagram.stories.loop.loopStoryPatch
 import app.morphe.patches.instagram.stories.opening.smoothStoryOpenPatch
 import app.morphe.patches.instagram.stories.zoom.keepStoriesPlayingOnZoomPatch
+import app.morphe.patches.instagram.stories.savedrings.savedStoryRingsPatch
 import app.morphe.patches.instagram.stories.priority.storiesPriorityPatch
 import app.morphe.patches.instagram.stories.mentions.storyMentionsPatch
 import app.morphe.patches.instagram.stories.progressbar.storyProgressBarPatch
@@ -224,6 +239,7 @@ class DefaultCatalogTest {
         askBeforeFollowPatch,
         sentFollowRequestsPatch,
         askBeforeLikePatch,
+        blockGhostActionsPatch,
         askBeforeRefreshPatch,
         backLeavesHomePatch,
         keepHomePlacePatch,
@@ -232,6 +248,11 @@ class DefaultCatalogTest {
         cleanUpReelsPatch,
         clearMediaCachePatch,
         commentKeyboardPatch,
+        commentPhotoBackPatch,
+        commentPhotoZoomPatch,
+        commentTapReplyPatch,
+        commentGifFullScreenPatch,
+        autoTranslateCommentsPatch,
         reelTapAndVolumePatch,
         copyCommentPatch,
         dataSaverPatch,
@@ -258,6 +279,7 @@ class DefaultCatalogTest {
         expandCaptionsPatch,
         feedAudioIconPatch,
         feedAutoScrollPatch,
+        blockedPostsPatch,
         keepHomeTopBarPatch,
         keepReelsTopBarPatch,
         markViewOncePatch,
@@ -284,6 +306,7 @@ class DefaultCatalogTest {
         hideAiLabeledReelsPatch,
         hideCaptionWordReelsPatch,
         hideLowViewReelsPatch,
+        hideSeenReelsPatch,
         hideReelsTabPatch,
         hideRepostButtonPatch,
         hideShareButtonPatch,
@@ -295,6 +318,7 @@ class DefaultCatalogTest {
         swipeChatReelsPatch,
         chatMediaWalkPatch,
         chatHistoryPatch,
+        chatButtonLinksPatch,
         previewChatsPatch,
         keepReelsAutoScrollPatch,
         launchScreenPatch,
@@ -322,6 +346,7 @@ class DefaultCatalogTest {
         skipCollectionsTrayPatch,
         smoothStoryOpenPatch,
         keepStoriesPlayingOnZoomPatch,
+        savedStoryRingsPatch,
         storiesPriorityPatch,
         spoofLocationPatch,
         appProxyPatch,
@@ -344,6 +369,8 @@ class DefaultCatalogTest {
         tapToPlayPatch,
         turnOffDoubleTapLikePatch,
         turnOffHdrBoostsPatch,
+        keepHdrOnPhotoUploadsPatch,
+        keepHdrOnVideoUploadsPatch,
         stopVideoLoopingPatch,
         backgroundPlayPatch,
         viewLiveAnonymouslyPatch,
@@ -376,10 +403,12 @@ class DefaultCatalogTest {
         hidePlusUpsellPatch,
         searchCommentsPatch,
         splitNotesRowPatch,
+        inboxTabsPatch,
         hideEditsLabelPatch,
         hideHeaderLinePatch,
         homeReelsBelowNamePatch,
         hideProfileFollowCountsPatch,
+        activitySelectAllPatch,
         saveInPostMenuPatch,
         menuItemsPatch,
         hideLiveReelsPatch,
@@ -416,6 +445,7 @@ class DefaultCatalogTest {
 
     private val optIn = listOf<Patch>(
         changeVersionCodePatch,
+        gmsCoreSupportPatch,
         installNextToInstagramPatch,
         pureBlackPatch,
         viewDmMediaAnonymouslyPatch,
@@ -427,19 +457,19 @@ class DefaultCatalogTest {
     }
 
     @Test fun initiallyNeutralControlsAreAvailableInSimpleMode() {
-        assertEquals(175, neutral.size)
+        assertEquals(189, neutral.size)
         neutral.forEach { assertEquals(it.name, true, it.default) }
     }
 
     @Test fun patchTimeChangesAndUnreadyFeaturesStayOptIn() {
-        assertEquals(4, optIn.size)
+        assertEquals(5, optIn.size)
         optIn.forEach { assertEquals(it.name, false, it.default) }
     }
 
     @Test fun generatedCatalogMatchesAllReviewedDeclarations() {
         val all = prior + neutral + optIn
         val declarations = all.associate { it.name!! to it.default }
-        assertEquals("every named patch needs one reviewed decision", 197, all.size)
+        assertEquals("every named patch needs one reviewed decision", 212, all.size)
         assertEquals("the review must not name a patch twice", all.size, declarations.size)
         val file = File("patches-list.json").takeIf(File::isFile) ?: File("../patches-list.json")
         val rows = JsonParser.parseString(file.readText()).asJsonObject.getAsJsonArray("patches")

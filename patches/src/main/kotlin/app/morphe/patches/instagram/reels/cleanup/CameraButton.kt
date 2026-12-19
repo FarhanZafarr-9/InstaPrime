@@ -13,6 +13,7 @@ import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.instagram.misc.extension.classesLoading
 import app.morphe.patches.instagram.misc.extension.jumpTargets
 import app.morphe.patches.instagram.misc.extension.requireLocals
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -25,11 +26,11 @@ private const val PATCH = "Clean up Reels"
 
 /**
  * The view id Instagram gives the Create button on the screen's own top bar over a reel
- * (`clips_viewer_camera_button`, the same in all four 456 builds; 0x7f0b0c7c in 455). Only the
- * method building the button loads it. 455 also logged a purge marker where the bar updated the
+ * (`clips_viewer_camera_button`, the same in both 457 builds; 0x7f0b0c77 in 456, 0x7f0b0c7c in 455). Only
+ * the method building the button loads it. 455 also logged a purge marker where the bar updated the
  * button, which 456 dropped.
  */
-internal const val CAMERA_BUTTON_ID = 0x7f0b0c77
+internal const val CAMERA_BUTTON_ID = 0x7f0b0c7c
 
 internal const val CAMERA_BUTTON_HOOK = "$EXTENSION_PACKAGE/reels/ReelsTopBar;->keepsCameraButton(Ljava/lang/Object;)Z"
 
@@ -72,7 +73,7 @@ internal fun BytecodePatchContext.findCameraButton(): CameraButtonSite {
 
 private fun ClassDef.sourceFields() = fields.filter { it.type == CLIPS_VIEWER_SOURCE && !AccessFlags.STATIC.isSet(it.accessFlags) }
 
-private fun Method.loadsCameraButtonId() = implementation?.instructions?.any {
+private fun Method.loadsCameraButtonId() = readOnly().implementation?.instructions?.any {
     it.opcode == Opcode.CONST && (it as NarrowLiteralInstruction).narrowLiteral == CAMERA_BUTTON_ID
 } ?: false
 

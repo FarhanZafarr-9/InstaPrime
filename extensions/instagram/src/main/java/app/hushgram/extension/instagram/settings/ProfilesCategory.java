@@ -51,7 +51,8 @@ final class ProfilesCategory {
                 || build.contains(PatchFamily.PROFILE_TABS)
                 || build.contains(PatchFamily.SAVED_ON_PROFILE) || build.contains(PatchFamily.PROFILE_POSTS_LIST)
                 || build.contains(PatchFamily.PROFILE_GRID_JUMP) || build.contains(PatchFamily.PROFILE_REEL_SORT)
-                || build.contains(PatchFamily.ASK_BEFORE_FOLLOW) || build.contains(PatchFamily.SENT_FOLLOW_REQUESTS)) {
+                || build.contains(PatchFamily.ASK_BEFORE_FOLLOW) || build.contains(PatchFamily.SENT_FOLLOW_REQUESTS)
+                || build.contains(PatchFamily.FULL_SCREEN_BARS) || build.contains(PatchFamily.ACTIVITY_SELECT_ALL)) {
             PreferenceCategory profiles = category(screen, L10n.t("Profiles"), SettingsIcons.PERSON,
                     L10n.t("See who follows you back, and clear extras off profiles."));
             if (build.contains(PatchFamily.PROFILE_PICTURE)) {
@@ -62,6 +63,10 @@ final class ProfilesCategory {
                         L10n.t("Long press a profile picture to view it"),
                         L10n.t("Long press the picture at the top of a profile to open the whole square picture at full "
                                 + "size, with Save under it, instead of Instagram's own preview. A tap works as before.")));
+                profiles.addPreference(toggle(context, Settings.RING_TAP_OPENS_STORY,
+                        L10n.t("A story ring opens the story"),
+                        L10n.t("Tapping the picture at the top of a profile with a story ring opens the story whenever "
+                                + "Instagram has it, where Instagram sometimes opens the picture instead.")));
                 profiles.addPreference(toggle(context, Settings.PROFILE_HISTORY, L10n.t("Keep profile history"),
                         L10n.t("Remembers the username, bio and profile picture of each profile you open, on this phone "
                                 + "only, and tells you when one changed since your last visit. Pictures are copied from "
@@ -119,6 +124,10 @@ final class ProfilesCategory {
                                 + "see everything else Instagram has said about you two, like Close Friends, mutes "
                                 + "and restrictions.")));
                 profiles.addPreference(followLabelPlaceRow(context));
+                profiles.addPreference(toggle(context, Settings.FOLLOW_ICON_AT_TOP, L10n.t("Show it as an icon at the top"),
+                        L10n.t("Puts a green check by the menu at the top of the profile when they follow you and a red "
+                                + "cross when they don't, instead of the words or the chip. Tap it to see the rest of what "
+                                + "Instagram has said about you two.")));
                 if (PatchFamily.followingListMarkInBuild()) {
                     profiles.addPreference(toggle(context, Settings.MARK_FOLLOWING_LIST, L10n.t("Mark who doesn't follow you back"),
                             L10n.t("On your own Following list, adds Doesn't follow you before the name of each account that "
@@ -152,12 +161,23 @@ final class ProfilesCategory {
                         return true;
                     });
                     profiles.addPreference(mark(clearUnfollowers, SettingsIcons.DELETE));
+                    profiles.addPreference(toggle(context, Settings.FOLLOW_LIST_FILTER, L10n.t("Hold a follow list's tabs to filter it"),
+                            L10n.t("In any Followers or Following list, hold a tab at the top to show everyone, only public "
+                                    + "accounts or only private ones. Accounts Instagram hasn't said either way about stay.")));
+                    profiles.addPreference(toggle(context, Settings.FOLLOW_DATES, L10n.t("Follow dates in your lists"),
+                            L10n.t("Your own Followers and Following lists show since when each account follows you, or you "
+                                    + "them. Dates start the first time you scroll a list to the end with this on, so "
+                                    + "accounts already there get none.")));
                 }
             }
             if (build.contains(PatchFamily.ASK_BEFORE_FOLLOW)) {
                 profiles.addPreference(toggle(context, Settings.ASK_BEFORE_FOLLOW, L10n.t("Ask before a follow"),
                         L10n.t("Asks before a Follow or Follow back button follows someone or sends them a request, so a "
                                 + "stray tap on a profile or in a Followers or Following list doesn't do it for you.")));
+                profiles.addPreference(toggle(context, Settings.SKIP_FOLLOW_REVIEW, L10n.t("Follow without the review sheet"),
+                        L10n.t("For some accounts Instagram opens a \"Review this account before following\" sheet before "
+                                + "a follow. With this on, the follow goes through at once, the same as the sheet's Follow "
+                                + "button, so one tap follows. Ask before a follow still asks first.")));
             }
             if (build.contains(PatchFamily.SENT_FOLLOW_REQUESTS)) {
                 profiles.addPreference(toggle(context, Settings.SENT_FOLLOW_REQUESTS, L10n.t("Sent follow requests"),
@@ -210,6 +230,12 @@ final class ProfilesCategory {
                         L10n.t("Takes the Followers and Following buttons off the top of profiles, yours included, "
                                 + "with no gap left. The post count stays.")),
                         ProfileFollowCounts::switchChanged));
+            }
+            if (build.contains(PatchFamily.ACTIVITY_SELECT_ALL)) {
+                profiles.addPreference(toggle(context, Settings.ACTIVITY_SELECT_ALL, L10n.t("Select all in Your activity"),
+                        L10n.t("Adds Select all beside Select on the photo and video grids in Your activity, like your "
+                                + "posts, reels and likes. Tick one first and it shows. It only ticks them. Nothing "
+                                + "goes until you press Delete or Unlike yourself.")));
             }
             if (build.contains(PatchFamily.PROFILE_TABS)) {
                 profiles.addPreference(page.ownProfileTabsRow(context));
@@ -306,6 +332,11 @@ final class ProfilesCategory {
                 profiles.addPreference(toggle(context, Settings.PROFILE_REEL_SORT, L10n.t("Sort reels on profiles"),
                         L10n.t("Puts the arrow next to Reels on every profile, so you can sort them by Latest or "
                                 + "Most viewed where Instagram took the choice away.")));
+            }
+            if (build.contains(PatchFamily.FULL_SCREEN_BARS)) {
+                profiles.addPreference(toggle(context, Settings.FULL_SCREEN_PROFILE, L10n.t("Full screen profile"),
+                        L10n.t("Hides the status bar and the navigation bar while your profile tab shows. Swipe in "
+                                + "from the edge to bring them back for a moment.")));
             }
         }
     }

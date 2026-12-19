@@ -36,6 +36,7 @@ import app.morphe.util.ControlFlow
 import app.morphe.util.RegisterLiveness
 import app.morphe.util.getFreeRegisterProvider
 import app.morphe.util.addInstructionsAtControlFlowLabel
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -82,9 +83,9 @@ private const val OBJECT = "Ljava/lang/Object;"
 private const val BOUNCY_UFI_BUTTON = "Lcom/instagram/ui/widget/bouncyufibutton/IgBouncyUfiButtonImageView;"
 private const val UFI_COUNT = "Lcom/instagram/common/ui/base/IgTextView;"
 
-/** Feed's inflated repost icon and count in Instagram 456 (`reposts_ufi_icon`, `reposts_ufi_count`; 0x7f0b362b and 0x7f0b362a in 455, 0x7f0b35ec and 0x7f0b35eb in 454), the same ids in all four builds. */
-internal const val REPOSTS_UFI_ICON_ID = 0x7f0b3636
-internal const val REPOSTS_UFI_COUNT_ID = 0x7f0b3635
+/** Feed's inflated repost icon and count in Instagram 457 (`reposts_ufi_icon`, `reposts_ufi_count`; 0x7f0b3636 and 0x7f0b3635 in 456, 0x7f0b362b and 0x7f0b362a in 455, 0x7f0b35ec and 0x7f0b35eb in 454), the same ids in both builds. */
+internal const val REPOSTS_UFI_ICON_ID = 0x7f0b361b
+internal const val REPOSTS_UFI_COUNT_ID = 0x7f0b361a
 
 /**
  * The role the component renderer gives the Repost button. Its label is a string resource, and
@@ -249,7 +250,7 @@ internal fun BytecodePatchContext.findFeedUfiSite(): FeedUfiSite {
     classDefForEach { classDef ->
         if (classDef.type !in loading || classDef.type.startsWith(EXTENSION_ROOT)) return@classDefForEach
         classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            val code = method.readOnly().implementation?.instructions?.toList() ?: return@forEach
             val iconId = code.indexOfLiteral(REPOSTS_UFI_ICON_ID)
             val countId = code.indexOfLiteral(REPOSTS_UFI_COUNT_ID)
             if (iconId < 0 || countId < 0) return@forEach
@@ -291,7 +292,7 @@ internal fun BytecodePatchContext.findFeedRepostComponent(): FeedRepostComponent
     classDefForEach { classDef ->
         if (classDef.type !in loading || classDef.type.startsWith(EXTENSION_ROOT)) return@classDefForEach
         classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            val code = method.readOnly().implementation?.instructions?.toList() ?: return@forEach
             if (!AccessFlags.STATIC.isSet(method.accessFlags) && method.parameterTypes.size == 1 &&
                 method.parameterTypes.single().startsWith("L") && method.returnType.startsWith("L") &&
                 code.indexOfLiteral(REPOSTS_UFI_ICON_ID) >= 0 && loadsString(method, BUTTON_ROLE)) renders += method
@@ -432,7 +433,7 @@ internal fun BytecodePatchContext.hideFeedState(found: FeedRepostState) = prepar
 internal fun BytecodePatchContext.prepareFeedState(found: FeedRepostState) =
     prepareFlagWrites(PATCH, found.type, "Repost", found.writes, REPOSTS_FEED_STATE)
 
-private fun Method.holdsHash() = implementation?.instructions?.any {
+private fun Method.holdsHash() = readOnly().implementation?.instructions?.any {
     it is NarrowLiteralInstruction && it.opcode == Opcode.CONST && it.narrowLiteral == REPOSTS_HASH
 } == true
 

@@ -18,6 +18,7 @@ import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.extension.requireThisIntact
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -41,8 +42,9 @@ private const val VIEW_STUB = "(Ljava/lang/Object;)$VIEW"
 
 /**
  * Keeps the Send message box off other people's stories (#486), and on switches of their own the
- * Like, Comment and Share buttons (#618). See StoryReplyBox in the extension. In the default
- * selection with its switches off.
+ * Like, Comment and Share buttons (#618) and the comments floating over stories (#826), and lifts
+ * the line for writing a comment on a choice (#826). See StoryReplyBox in the extension. In the
+ * default selection with its switches off.
  *
  * The patch fills the extension's one stub with the story viewer's (ReelViewerFragment's) own view
  * and, right after the viewer's onResume hands on to its superclass, tells the extension the viewer
@@ -56,7 +58,8 @@ val hideStoryReplyBoxPatch = bytecodePatch(
     name = "Hide the reply box on stories",
     description = "Takes the Send message box off the bottom of other people's stories. The like and share " +
         "buttons next to it stay where they are. Switches of their own take the Like, Comment and Share " +
-        "buttons off too, with no empty space left behind. All start off. Turn them on in HushGram settings > Stories.",
+        "buttons off too, with no empty space left behind, and the comments floating over stories. A choice lifts " +
+        "the line for writing a comment. All start off. Set them in HushGram settings > Stories.",
 ) {
     category("Stories")
     dependsOn(settingsPatch, instagramExtensionPatch)
@@ -156,6 +159,6 @@ private fun Method.shape(): String = "(${parameterTypes.joinToString("")})$retur
 
 private fun Method.params(): List<String> = parameterTypes.map { it.toString() }
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 
 private fun Instruction.method(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference

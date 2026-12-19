@@ -24,6 +24,7 @@ import app.morphe.patches.instagram.misc.flags.findFlagReads
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.ControlFlow
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -83,7 +84,8 @@ private const val VIEW = "Landroid/view/View;"
  * 0x81063c00111e3b, 0x8103e60006103b, 0x8103e4001b1031 and 0x811616000174d6, 453
  * 0x81066200111e66, 0x81040000061068, 0x8103fe001b105e and 0x81166400017394).
  */
-internal val SEARCH_FLAGS = listOf(0x81062600111dbbL, 0x8103d700060ff2L, 0x8103d5001b0fe8L, 0x8115d5000176efL)
+// 457 moved them from 456's 0x81062600111dbb, 0x8103d700060ff2, 0x8103d5001b0fe8 and 0x8115d5000176ef.
+internal val SEARCH_FLAGS = listOf(0x81061f00111db1L, 0x8103d200060febL, 0x8103d0001b0fe1L, 0x8115ab00017750L)
 
 /** The Search tab's flag, which the search results page reads too (#152). */
 internal val RESULTS_FLAG = SEARCH_FLAGS[0]
@@ -100,9 +102,10 @@ internal val META_AI_UNITS = listOf("VIBES_IN_FEED_UNIT", "HATCH_IMMERSIVE_IN_FE
 @Suppress("unused")
 val hideMetaAiPatch = bytecodePatch(
     name = "Hide Meta AI",
-    description = "Removes Meta AI from Instagram's search bars, messages, home top bar, reels menus, share sheet " +
-        "and feed. Each part has its own switch. The search one and the Meta AI posts one start on, the rest " +
-        "start off. Change them in HushGram settings > Meta AI.",
+    description = "Removes Meta AI from Instagram's search bars, messages, home top bar, reels menus, share sheet, " +
+        "stories and feed, and its restyle credits from stories and reels. Each part has its own switch. " +
+        "The search one and the Meta AI posts one start on, the rest start off. Change them in HushGram " +
+        "settings > Meta AI.",
 ) {
     category("Interface")
     dependsOn(settingsPatch, instagramExtensionPatch, emptiedPageHeaderPatch)
@@ -122,10 +125,14 @@ val hideMetaAiPatch = bytecodePatch(
         val about = findAboutSummaryCalls()
         val askBox = findAskMetaAiBox()
         val shareTarget = findShareTargetCheck()
+        val museRecipient = findMuseRecipientSetter()
         val museBanner = findMuseBannerBuilder()
         val museCard = findQuickPromotionBuilder()
         val museButton = findMuseButtonTest()
         val blend = findBlendVisibilityCheck()
+        val storyCredit = findStoryCreditCheck()
+        val restyleByline = findRestyleBylineGate()
+        val restylePill = findRestylePillCheck()
         filterParsedFeedItems(PATCH, META_AI_FILTER, META_AI_UNITS)
         answerSearchFlagReads(reads)
         // 453's 64-bit builds check the bar's own stub, so the check is the stub and gets one hook.
@@ -139,10 +146,14 @@ val hideMetaAiPatch = bytecodePatch(
         dropAboutSummary(about)
         holdAskMetaAiBox(askBox)
         holdShareTarget(shareTarget)
+        holdMuseRecipient(museRecipient)
         holdMuseBanner(museBanner)
         holdQuickPromotion(museCard)
         holdMuseButton(museButton)
         holdBlendButton(blend)
+        holdStoryCredit(storyCredit)
+        holdRestyleByline(restyleByline)
+        holdRestylePill(restylePill)
         enableStatus("metaAi")
     }
 }
@@ -209,7 +220,7 @@ private fun BytecodePatchContext.wrapperCalls(read: FlagRead): List<FlagRead> {
     val calls = mutableListOf<FlagRead>()
     classesCalling(read.type, read.name).forEach { classDef ->
         classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            val code = method.readOnly().implementation?.instructions?.toList() ?: return@forEach
             code.forEachIndexed { index, instruction ->
                 val call = instruction.methodReference() ?: return@forEachIndexed
                 if (instruction.opcode != Opcode.INVOKE_STATIC && instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return@forEachIndexed
@@ -592,7 +603,7 @@ internal fun BytecodePatchContext.passThrough(site: HookSite, hook: String) {
     )
 }
 
-private fun Method.strings(): Set<String> = implementation?.instructions
+private fun Method.strings(): Set<String> = readOnly().implementation?.instructions
     ?.mapNotNull { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string }?.toSet() ?: emptySet()
 
 private fun Instruction.methodReference(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference

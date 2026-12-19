@@ -23,7 +23,8 @@ final class ExploreCategory {
 
     static void add(HushgramPreferenceFragment page, PreferenceScreen screen, Context context, Set<PatchFamily> build) {
         if (build.contains(PatchFamily.EXPLORE_GRID) || build.contains(PatchFamily.RECENT_SEARCHES)
-                || build.contains(PatchFamily.ALL_RECENT_SEARCHES) || build.contains(PatchFamily.EXPLORE_MENU)) {
+                || build.contains(PatchFamily.ALL_RECENT_SEARCHES) || build.contains(PatchFamily.EXPLORE_MENU)
+                || build.contains(PatchFamily.FULL_SCREEN_BARS)) {
             PreferenceCategory explore = category(screen, L10n.t("Explore"), SettingsIcons.EXPLORE,
                     L10n.t("Search, suggestions and the Explore grid."));
             if (build.contains(PatchFamily.EXPLORE_GRID)) {
@@ -38,6 +39,17 @@ final class ExploreCategory {
                         L10n.t("Hide You may also like in search"),
                         L10n.t("Leaves out the You may also like posts Instagram adds below your search results. "
                                 + "The results you searched for stay.")));
+                explore.addPreference(toggle(context, Settings.HIDE_EXPLORE_TALL_REELS,
+                        L10n.t("Hide tall reels in Explore"),
+                        L10n.t("Leaves the reels that take up two rows out of the Explore grid, with the few posts "
+                                + "beside each one. Pull down on Explore to refresh it.")));
+                explore.addPreference(toggle(context, Settings.FILTER_SEARCH_BY_DATE,
+                        L10n.t("Filter search results by date"),
+                        L10n.t("Keeps only the search results posted from the From day through the To day, both "
+                                + "today to start. It filters what Instagram sent back, so a search can show few posts "
+                                + "or none.")));
+                explore.addPreference(page.searchDateRow(context, Settings.SEARCH_DATE_FROM, L10n.t("From")));
+                explore.addPreference(page.searchDateRow(context, Settings.SEARCH_DATE_TO, L10n.t("To")));
             }
             if (build.contains(PatchFamily.RECENT_SEARCHES)) {
                 explore.addPreference(toggle(context, Settings.DONT_SAVE_RECENT_SEARCHES,
@@ -60,6 +72,11 @@ final class ExploreCategory {
                         L10n.t("Hide Explore's personalized menu"),
                         L10n.t("Hides the top bar button that switches Explore's personalization, where Instagram "
                                 + "shows it (in the EU).")));
+            }
+            if (build.contains(PatchFamily.FULL_SCREEN_BARS)) {
+                explore.addPreference(toggle(context, Settings.FULL_SCREEN_EXPLORE, L10n.t("Full screen Explore"),
+                        L10n.t("Hides the status bar and the navigation bar while Explore shows. Swipe in from the "
+                                + "edge to bring them back for a moment.")));
             }
         }
     }

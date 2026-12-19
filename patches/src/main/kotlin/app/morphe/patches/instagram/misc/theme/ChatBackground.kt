@@ -25,10 +25,13 @@ private const val PATCH = "Accent color"
 
 /**
  * Instagram's id/thread_background_view_container, the view behind an opened chat's messages that the
- * chat's theme paints: 0x7f0b4205 in 456's builds 386214534 and 386214574, 0x7f0b4206 in 386214562 and
- * 386214575 (aapt2). Builds of one version differ here, so read them again each update.
+ * chat's theme paints: 0x7f0b41eb in 457's 386314341, 386314297 and 386314286 (aapt2), 0x7f0b41ec in its
+ * armeabi-v7a 386314340, whose 0x7f0b41eb is thread_background_view (the other builds' 0x7f0b41ec is
+ * the overlay, so the finder still wants the one painting method). 456.0 had it at 0x7f0b4205 in 386214534 and
+ * 386214574 and at 0x7f0b4206 in 386214562 and 386214575, 456.1 at 0x7f0b4205 in every build. Builds of one
+ * version can differ here, so read them again each update.
  */
-internal val THREAD_BACKGROUND_IDS = listOf(0x7f0b4205L, 0x7f0b4206L)
+internal val THREAD_BACKGROUND_IDS = listOf(0x7f0b41ebL, 0x7f0b41ecL)
 
 /** The extension's hook given an opened chat's background layers (#528). */
 internal const val CHAT_BACKGROUND = "$ACCENT_THEME->chatBackground(Landroid/graphics/drawable/Drawable;)V"
@@ -53,9 +56,7 @@ private fun refuse(why: String): Nothing = throw PatchException("$PATCH: $why")
  * exactly one, and refuses without the extension's hook.
  */
 internal fun BytecodePatchContext.findChatBackground(): ChatBackgroundSite? {
-    val sites = THREAD_BACKGROUND_IDS.flatMap { id ->
-        classesLoading(id).flatMap { classDef -> classDef.methods.mapNotNull { site(it, id) } }
-    }.distinctBy { "${it.method.definingClass}->${it.method.name}(${it.method.parameterTypes.joinToString("")})" }
+    val sites = chatBackgroundSites()
     val site = sites.singleOrNull() ?: run {
         patchLog.warning("$PATCH: found ${sites.size} methods painting a chat's background, so chats keep Instagram's black")
         return null
@@ -69,6 +70,14 @@ internal fun BytecodePatchContext.findChatBackground(): ChatBackgroundSite? {
     }
     return site
 }
+
+/**
+ * Every method [findChatBackground] picks among, the one painting an opened chat's background (07CM.A0D on
+ * 386314286), once each. Full screen Messages looks in it for the strip under the status bar (#187).
+ */
+internal fun BytecodePatchContext.chatBackgroundSites(): List<ChatBackgroundSite> = THREAD_BACKGROUND_IDS.flatMap { id ->
+    classesLoading(id).flatMap { classDef -> classDef.methods.mapNotNull { site(it, id) } }
+}.distinctBy { "${it.method.definingClass}->${it.method.name}(${it.method.parameterTypes.joinToString("")})" }
 
 /**
  * [method]'s chat background site when it loads [id], then builds a LayerDrawable, and a later static
@@ -146,6 +155,10 @@ internal fun BytecodePatchContext.findChatHeader(): ChatHeaderSite? {
     }
     return site
 }
+
+/** The classes of the methods [findChatHeader] picks among, the one coloring an opened chat's header (`LX/08Cr` on 386314286). */
+internal fun BytecodePatchContext.chatHeaderClasses(): List<String> =
+    classesLoading(CHAT_HEADER_TRACE).flatMap { classDef -> classDef.methods.mapNotNull(::headerSite) }.map { it.method.definingClass }.distinct()
 
 /** [method]'s chat header site, when it loads [CHAT_HEADER_TRACE] into the last argument of a later [COLORS_VIEW] call. */
 private fun headerSite(method: Method): ChatHeaderSite? {

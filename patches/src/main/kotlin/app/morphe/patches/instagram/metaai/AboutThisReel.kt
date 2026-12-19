@@ -13,6 +13,7 @@ import app.morphe.patches.instagram.misc.extension.classesCalling
 import app.morphe.patches.instagram.misc.extension.classesHolding
 import app.morphe.patches.instagram.misc.extension.classesLoading
 import app.morphe.patches.instagram.misc.extension.classesLoadingString
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
@@ -34,7 +35,8 @@ internal const val ASK_META_AI_BOX = "$EXTENSION_PACKAGE/metaai/MetaAi;->askMeta
  * summary (`LX/0dnQ;->A02` on 456's 386214574; 455 had 0x81104e00115b00, 454 0x81106500115afc, 453
  * 0x8110a600115abd).
  */
-internal const val SUMMARY_FLAG = 0x81103000115aeaL
+// 457 moved it from 456's 0x81103000115aea.
+internal const val SUMMARY_FLAG = 0x81100c00115a67L
 
 /** Two strings the summary row's binder holds on 450 and 451, the method that adds its Ask Meta AI box. */
 internal val SUMMARY_ROW_STRINGS = listOf("overflow_open", "defer_eligibility_enabled")
@@ -217,7 +219,7 @@ internal fun BytecodePatchContext.holdAskMetaAiBox(site: AskBoxSite) {
     method.replaceInstruction(site.addView, "invoke-static { v$row, v$box }, $ASK_META_AI_BOX")
 }
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList().orEmpty()
 private fun Instruction.wide(): Long? = (this as? WideLiteralInstruction)?.wideLiteral
 private fun Instruction.methodReference(): MethodReference? = (this as? ReferenceInstruction)?.reference as? MethodReference
 private fun Instruction.reference(): String? = (this as? ReferenceInstruction)?.reference?.toString()

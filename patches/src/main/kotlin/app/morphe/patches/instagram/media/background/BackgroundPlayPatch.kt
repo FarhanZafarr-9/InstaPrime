@@ -13,6 +13,9 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patches.instagram.download.carouselBridge
+import app.morphe.patches.instagram.download.imageBridges
+import app.morphe.patches.instagram.download.mediaTypeBridge
 import app.morphe.patches.instagram.media.taptoplay.findPlayInternal
 import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.instagram.misc.extension.classesLoadingString
@@ -29,6 +32,7 @@ import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.instagram.reels.partnership.fillStub
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.addInstructionsAtControlFlowLabel
+import app.morphe.util.readOnly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
@@ -118,15 +122,22 @@ internal val backgroundPlayServicePatch = resourcePatch {
  * Its second switch, Picture in picture for reels (#572), turns on the small window Instagram
  * already has for reels and keeps behind a server flag: see [allowReelsPip]. Leaving the Reels
  * viewer then shrinks the reel into a window that keeps playing, and the hold above steps aside
- * while Instagram is in that window. The third, Picture in picture for stories, makes a window
- * Instagram has none of for stories: see [keepStoriesInPip].
+ * while Instagram is in that window. Pause button in the reels window (#873) adds Pause and Play
+ * to that window's buttons: see [addReelsPipButtons]. Previous and next in the reels window gives
+ * it Instagram's own Previous and Next, which a server flag keeps off: see [addReelsPipSkips].
+ * Photos and carousels in the reels window lets those reels past the window's video question: see
+ * [addReelsPipStills]. The window binds a picture's reel to no player and lays the picture over it,
+ * with a carousel's dots: see [addReelsPipBind]. Its Previous and Next turn a carousel's pages before
+ * going to another reel: see [addReelsPipTurns]. Picture in picture for stories makes a window Instagram has none of for stories: see
+ * [keepStoriesInPip].
  */
 @Suppress("unused")
 val backgroundPlayPatch = bytecodePatch(
     name = "Keep playing in the background",
     description = "A video or reel playing with sound keeps going when you leave Instagram or turn the screen off, " +
         "with a notification to pause or stop it. Two more switches play reels or stories in a small window when " +
-        "you leave instead. Starts off. Turn it on in HushGram settings > Playback.",
+        "you leave instead, and another keeps that window playing with the screen off. All start off. Turn them " +
+        "on in HushGram settings > Playback.",
 ) {
     category("Playback")
     dependsOn(settingsPatch, instagramExtensionPatch, backgroundPlayServicePatch)
@@ -136,11 +147,23 @@ val backgroundPlayPatch = bytecodePatch(
         requireStatusMethod("backgroundPlay")
         val sites = findBackgroundPlaySites()
         val pip = findReelsPipChecks(PATCH)
+        val pipButtons = findReelsPipButtons(PATCH)
+        val pipSkips = findReelsPipSkips(PATCH)
+        val pipStills = findReelsPipStills(PATCH, pipButtons.builder)
+        val pipBind = findReelsPipBind(PATCH)
+        val pipTurns = findReelsPipTurns(PATCH)
+        val stillBridges = listOf(mediaTypeBridge(PATCH), carouselBridge(PATCH), imageBridges(PATCH))
         val stories = findStoriesPip(PATCH)
         val springs = findSpringActivate(PATCH)
         keepPlayingInBackground(sites)
         keepSpringsMoving(PATCH, springs)
         allowReelsPip(PATCH, pip)
+        addReelsPipButtons(PATCH, pipButtons)
+        addReelsPipSkips(PATCH, pipSkips)
+        addReelsPipStills(PATCH, pipStills)
+        addReelsPipBind(PATCH, pipBind)
+        addReelsPipTurns(PATCH, pipTurns)
+        stillBridges.forEach { it() }
         keepStoriesInPip(PATCH, stories)
         enableStatus("backgroundPlay")
     }
@@ -673,7 +696,7 @@ private fun List<Method>.single(what: String, player: String, wanted: (Method) -
 
 private fun Method.takes(vararg types: String) = parameterTypes.map(Any::toString) == types.toList()
 
-private fun Method.code(): List<Instruction> = implementation?.instructions?.toList() ?: emptyList()
+private fun Method.code(): List<Instruction> = readOnly().implementation?.instructions?.toList() ?: emptyList()
 
 private fun Instruction.methodReference() = (this as? ReferenceInstruction)?.reference as? MethodReference
 

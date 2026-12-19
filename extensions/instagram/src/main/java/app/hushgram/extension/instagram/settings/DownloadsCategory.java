@@ -60,7 +60,8 @@ final class DownloadsCategory {
                 downloads.addPreference(toggle(context, Settings.POST_DETAILS, L10n.t("Details in a post's menu"),
                         L10n.t("Adds Details to a feed post's or reel's menu. It shows when it went up, who posted it, "
                                 + "its media ID and the size Download saves, with buttons to copy the file link, "
-                                + "username and caption.")));
+                                + "username and caption, open the photo or video in another app, and read its text "
+                                + "with Google Lens. A story's menu gets Copy username.")));
                 downloads.addPreference(toggle(context, Settings.POST_MENU_BLOCK, L10n.t("Block in a post's menu"),
                         L10n.t("Adds Block to the menu of someone else's feed post. It opens Instagram's own block "
                                 + "sheet, so nothing happens until you confirm there.")));
@@ -101,8 +102,8 @@ final class DownloadsCategory {
                         L10n.t("Adds View profile picture to the menu on someone's profile. Opens their picture full "
                                 + "screen at the largest size Instagram has, with pinch zoom and a Save button.")));
                 downloads.addPreference(toggle(context, Settings.COPY_PROFILE_TEXT, L10n.t("Copy username and bio"),
-                        L10n.t("Adds Copy username and Copy bio to the menu on someone's profile. Each copies the "
-                                + "text exactly as the account has it.")));
+                        L10n.t("Adds Copy username, Copy full name and Copy bio to the menu on someone's profile. "
+                                + "Each copies the text exactly as the account has it.")));
                 downloads.addPreference(toggle(context, Settings.PROFILE_EXTRAS_BUTTON, L10n.t("Profile extras button"),
                         L10n.t("Puts a button next to the three dots on profiles that opens HushGram's profile actions. "
                                 + "Shows the enabled picture, saved-profile and copy actions here only. "
@@ -136,10 +137,10 @@ final class DownloadsCategory {
                             + "then converts only VP9.")));
             if (build.contains(PatchFamily.VP9_VIDEO)) {
                 downloads.addPreference(toggle(context, Settings.ASK_FOR_VP9, L10n.t("Ask for VP9 instead of AV1"),
-                        L10n.t("Tells Instagram your phone has no AV1 decoder, which takes a restart. A post or reel "
-                                + "that still comes as AV1 is saved as VP9 from Instagram's website when it offers "
-                                + "one. Stories can still be AV1, and Convert to keep the full size turns those into "
-                                + "H.264.")));
+                        L10n.t("Tells Instagram your phone has no AV1 decoder, which takes a restart. A public post or "
+                                + "reel is saved from Instagram's website when that copy is VP9 where the app has AV1, "
+                                + "or sharper or smoother, up to 1440p at 60 fps. Stories can still be AV1, and Convert "
+                                + "to keep the full size turns those into H.264.")));
             }
             downloads.addPreference(toggle(context, Settings.DOWNLOAD_NO_HDR, L10n.t("Never save HDR video"),
                     L10n.t("For apps that show HDR with a yellow or green cast, such as Messenger. A video Instagram "
@@ -158,6 +159,10 @@ final class DownloadsCategory {
                             + "username_20261005_143012, so an account's saves sort by date. A carousel page gets its "
                             + "number on the end. Takes the place of the video file name. A save that doesn't know who "
                             + "posted or when keeps its usual name.")));
+            downloads.addPreference(toggle(context, Settings.SAVE_POST_DATE, L10n.t("Date saves by when they were posted"),
+                    L10n.t("Gives each saved photo and video the time its post went up, so your gallery sorts saves by "
+                            + "the post instead of the day you saved them. A save that doesn't know when it was posted "
+                            + "keeps the time it was saved.")));
             downloads.addPreference(toggle(context, Settings.SAVE_PHOTO_METADATA,
                     L10n.t("Add the source to saved photos and videos"),
                     L10n.t("Writes the account that posted, the post date and a link to the post into a saved photo "
