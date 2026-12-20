@@ -9,6 +9,7 @@ import app.morphe.patches.instagram.misc.extension.EXTENSION_PACKAGE
 import app.morphe.patches.instagram.misc.extension.enableStatus
 import app.morphe.patches.instagram.misc.extension.instagramExtensionPatch
 import app.morphe.patches.instagram.misc.extension.localRegisterCount
+import app.morphe.patches.instagram.misc.extension.parameterHeldAt
 import app.morphe.patches.instagram.misc.extension.requireStatusMethod
 import app.morphe.patches.instagram.misc.settings.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
@@ -132,6 +133,11 @@ internal fun BytecodePatchContext.findMessageActions(): ActionSites {
 }
 
 internal fun BytecodePatchContext.hookMessageActions(site: ActionSites) {
+    // Redex reuses p0's register in large factories; find whichever register still holds the
+    // Context parameter at each return before inserting any code.
+    val contexts = site.returns.associate { (at, _) ->
+        at to site.factory.parameterHeldAt("Message action layout", 0, at)
+    }
     for (reference in site.fields) {
         val field = mutableClassDefBy(MODEL).fields.single { it.name == reference.name && it.type == reference.type }
         field.accessFlags = field.accessFlags and AccessFlags.FINAL.value.inv()
@@ -176,8 +182,9 @@ internal fun BytecodePatchContext.hookMessageActions(site: ActionSites) {
     }
     for ((at, scratch) in site.returns.asReversed()) {
         val model = (factory.code()[at] as OneRegisterInstruction).registerA
+        val context = contexts.getValue(at)
         factory.addInstructionsAtControlFlowLabel(at, """
-            move-object/from16 v$scratch, p0
+            move-object/from16 v$scratch, v$context
             invoke-static {v$model, v$scratch}, $MENU_HOOK
         """)
     }
