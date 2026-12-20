@@ -46,6 +46,7 @@ import org.robolectric.shadows.ShadowPopupMenu;
 import org.robolectric.shadows.ShadowToast;
 
 import app.hushgram.extension.instagram.settings.Settings;
+import app.hushgram.extension.instagram.settings.StyledPopupMenu;
 import app.hushgram.extension.instagram.settings.SettingsStatus;
 import app.hushgram.extension.instagram.stories.StoryButtonsPlace;
 import app.hushgram.extension.instagram.stories.StoryListHold;
@@ -306,7 +307,7 @@ public class StoryDownloadTest {
             Story.posted = StoryDownload.POSTED_PHOTO;
 
             StoryDownload.saveStory(button, media);
-            PopupMenu asked = ShadowPopupMenu.getLatestPopupMenu();
+            PopupMenu asked = latestMenu();
             assertNotNull("the button saved without asking", asked);
             assertEquals("the story runs on under the list", Collections.singletonList(asked), ListHold.over);
             Menu rows = asked.getMenu();
@@ -327,7 +328,7 @@ public class StoryDownloadTest {
             ShadowToast.reset();
             StoryDownload.saveStory(button, media);
             Shadows.shadowOf(Looper.getMainLooper()).idle();
-            assertTrue("a plain photo asked", asked == ShadowPopupMenu.getLatestPopupMenu());
+            assertTrue("a plain photo asked", asked == latestMenu());
             assertEquals("Download failed", String.valueOf(ShadowToast.getTextOfLatestToast()));
         } finally {
             controller.pause().stop().destroy();
@@ -351,7 +352,7 @@ public class StoryDownloadTest {
             List<List<?>> all = new ArrayList<>();
 
             StoryDownload.ask(button, front, stories, all::add);
-            PopupMenu asked = ShadowPopupMenu.getLatestPopupMenu();
+            PopupMenu asked = latestMenu();
             assertNotNull("the hold asked nothing", asked);
             assertEquals("the story runs on under the list", Collections.singletonList(asked), ListHold.over);
             Menu rows = asked.getMenu();
@@ -399,7 +400,7 @@ public class StoryDownloadTest {
                     new StoryDownload.Row("Stories: 2", null));
 
             StoryDownload.askAll(button, front, stories, all::add, more);
-            PopupMenu asked = ShadowPopupMenu.getLatestPopupMenu();
+            PopupMenu asked = latestMenu();
             assertNotNull("the hold asked nothing", asked);
             Menu rows = asked.getMenu();
             assertEquals(4, rows.size());
@@ -418,7 +419,7 @@ public class StoryDownloadTest {
             asked.dismiss();
 
             StoryDownload.askAll(button, front, Collections.singletonList(front), all::add, more);
-            PopupMenu lone = ShadowPopupMenu.getLatestPopupMenu();
+            PopupMenu lone = latestMenu();
             assertTrue("one story asked nothing", lone != asked);
             Menu loneRows = lone.getMenu();
             assertEquals(3, loneRows.size());
@@ -1019,5 +1020,10 @@ public class StoryDownloadTest {
             throw new IllegalStateException("gone");
         });
         assertEquals(1, ran.size());
+    }
+
+    private static PopupMenu latestMenu() {
+        PopupMenu styled = StyledPopupMenu.latestForTests();
+        return styled != null ? styled : ShadowPopupMenu.getLatestPopupMenu();
     }
 }

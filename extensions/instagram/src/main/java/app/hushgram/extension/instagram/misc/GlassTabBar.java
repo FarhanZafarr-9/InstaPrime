@@ -1915,9 +1915,9 @@ public final class GlassTabBar {
         return (dark ? MATERIAL_DARK : MATERIAL_LIGHT).clone();
     }
 
-    /** The selected tab's capsule: a quarter of white on dark glass, a sixth of grey on light. */
+    /** The selected tab's capsule: a quarter of white on dark glass, a sixth of neutral grey on light. */
     static int highlight(int base) {
-        return isDark(base) ? 0x40ffffff : 0x2a787880;
+        return isDark(base) ? 0x40ffffff : 0x2a787878;
     }
 
     static int edge(int base) {

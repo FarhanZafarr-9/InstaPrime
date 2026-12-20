@@ -56,6 +56,17 @@ public final class SettingsIcons {
         item.setIcon(icon(context, glyph, ScreenColors.current().title));
     }
 
+    /** Adds an icon to a download or story option menu item, chosen by a simple action name. */
+    public static void menuActionIcon(@Nullable Context context, MenuItem item, String action) {
+        if (context == null || item == null) return;
+        String glyph = DOWNLOADS;
+        if ("playback".equals(action)) glyph = PLAYBACK;
+        else if ("stories".equals(action)) glyph = STORIES;
+        else if ("delete".equals(action)) glyph = DELETE;
+        else if ("person".equals(action)) glyph = PERSON;
+        menuIcon(context, item, glyph);
+    }
+
     static Drawable icon(Context context, String encoded, int color) {
         BitmapDrawable icon = new BitmapDrawable(context.getResources(), bitmap(encoded));
         icon.setTintList(ScreenColors.dimmedWhenDisabled(color));

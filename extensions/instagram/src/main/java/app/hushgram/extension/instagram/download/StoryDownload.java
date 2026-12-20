@@ -6,6 +6,8 @@ package app.hushgram.extension.instagram.download;
 
 import android.content.Context;
 import android.content.DialogInterface;
+import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.PopupMenu;
 
@@ -25,6 +27,8 @@ import app.hushgram.extension.instagram.feed.MenuItems;
 import app.hushgram.extension.instagram.misc.GlassMenu;
 import app.hushgram.extension.instagram.settings.FamilyNames;
 import app.hushgram.extension.instagram.settings.Settings;
+import app.hushgram.extension.instagram.settings.SettingsIcons;
+import app.hushgram.extension.instagram.settings.StyledPopupMenu;
 import app.hushgram.extension.instagram.settings.SettingsStatus;
 import app.hushgram.extension.instagram.stories.StoryButtonsPlace;
 import app.hushgram.extension.instagram.stories.StoryCopyText;
@@ -651,8 +655,11 @@ public final class StoryDownload {
             }
             HookStatus.counted(FamilyNames.STORY_DOWNLOAD, BUTTON_ASKED);
             Choice[] choices = kind.rows.choices;
-            PopupMenu list = new PopupMenu(button.getContext(), button);
-            for (int at = 0; at < choices.length; at++) list.getMenu().add(0, at, at, label(choices[at]));
+            PopupMenu list = new StyledPopupMenu(button.getContext(), button, Gravity.NO_GRAVITY);
+            for (int at = 0; at < choices.length; at++) {
+                var item = list.getMenu().add(0, at, at, label(choices[at]));
+                SettingsIcons.menuActionIcon(button.getContext(), item, "download");
+            }
             list.setOnMenuItemClickListener(row -> {
                 picked(choices[row.getItemId()], media);
                 return true;
@@ -702,12 +709,14 @@ public final class StoryDownload {
                 saveStory(button, media);
                 return;
             }
-            PopupMenu list = new PopupMenu(button.getContext(), button);
-            list.getMenu().add(0, 0, 0, L10n.t("Download"));
-            if (stories.size() > 1) list.getMenu().add(0, 1, 1, L10n.t("Save all"));
+            PopupMenu list = new StyledPopupMenu(button.getContext(), button, Gravity.NO_GRAVITY);
+            SettingsIcons.menuActionIcon(button.getContext(), list.getMenu().add(0, 0, 0, L10n.t("Download")), "download");
+            if (stories.size() > 1) SettingsIcons.menuActionIcon(button.getContext(), list.getMenu().add(0, 1, 1, L10n.t("Save all")), "download");
             for (int at = 0; at < more.size(); at++) {
                 Row row = more.get(at);
-                list.getMenu().add(0, MORE + at, MORE + at, row.label).setEnabled(row.run != null);
+                MenuItem added = list.getMenu().add(0, MORE + at, MORE + at, row.label);
+                added.setEnabled(row.run != null);
+                SettingsIcons.menuActionIcon(button.getContext(), added, "stories");
             }
             list.setOnMenuItemClickListener(row -> {
                 int id = row.getItemId();
