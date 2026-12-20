@@ -51,6 +51,26 @@ public class StyledPopupNativeTest {
         }
     }
 
+    @Test public void translucentNativeSurfaceBecomesOpaqueWithoutChangingShape() {
+        try (var host = Robolectric.buildActivity(Activity.class).setup()) {
+            LinearLayout root = new LinearLayout(host.get());
+            GradientDrawable surface = new GradientDrawable();
+            surface.setColor(0xF2123456);
+            surface.setCornerRadius(24f);
+            root.setBackground(surface);
+            PopupWindow popup = new PopupWindow(root, 231, 400);
+            Settings.THEME_NATIVE_POPUPS.save(false);
+            StyledPopupMenu.styleNative(popup);
+            int expected = StyledPopupMenu.popupSurface(host.get(),
+                    ScreenColors.forScreen(host.get()), false, false) | 0xFF000000;
+            assertEquals(expected, surface.getColor().getDefaultColor());
+            assertEquals(255, Color.alpha(surface.getColor().getDefaultColor()));
+            assertEquals(24f, surface.getCornerRadius(), 0.01f);
+        } finally {
+            Settings.THEME_NATIVE_POPUPS.resetToDefault();
+        }
+    }
+
     @Test public void popupBackgroundPriorityIsAccentThenInjectedBlackThenNativeTheme() {
         try (var host = Robolectric.buildActivity(Activity.class).setup()) {
             ScreenColors colors = ScreenColors.forScreen(host.get());

@@ -267,15 +267,52 @@ public class StyledPopupMenu extends PopupMenu {
             style.textColors = tint == null ? null : ScreenColors.dimmedWhenDisabled(colors.title);
             // Keep native shapes, transparent insets and padding. Replacing these with a solid
             // panel changes message-menu placement and can paint a viewport after its rows hide.
+            Drawable surface = content.getBackground();
             if (tint != null) {
                 if (popup.getBackground() != null) popup.getBackground().mutate().setTint(tint);
-                if (content.getBackground() != null) content.getBackground().mutate().setTint(tint);
+                if (surface != null) colorNativeSurface(content, surface, tint);
+            } else if (surface != null && translucent(surface)) {
+                // 459's prism context menu uses a 95% alpha fallback colour. Without the native
+                // preview/dim layer behind it, that reads as a slightly transparent menu.
+                colorNativeSurface(content, surface, popupSurface(content.getContext(), colors, false, false));
             }
             style.painted.clear();
             style.paint();
         } catch (Throwable failure) {
             app.hushgram.extension.shared.Logger.printException(() -> "Could not style profile popup", failure);
         }
+    }
+
+    private static boolean translucent(Drawable drawable) {
+        if (drawable == null) return false;
+        if (drawable instanceof GradientDrawable && android.os.Build.VERSION.SDK_INT >= 24) {
+            ColorStateList colors = ((GradientDrawable) drawable).getColor();
+            return colors != null && Color.alpha(colors.getDefaultColor()) < 255;
+        }
+        if (drawable instanceof ColorDrawable) return Color.alpha(((ColorDrawable) drawable).getColor()) < 255;
+        if (drawable instanceof InsetDrawable) return translucent(((InsetDrawable) drawable).getDrawable());
+        return drawable.getAlpha() < 255;
+    }
+
+    /** Recolours the native panel in place so its shape and padding stay intact, and becomes opaque. */
+    private static void colorNativeSurface(View content, Drawable drawable, int color) {
+        Drawable target = drawable;
+        if (target instanceof InsetDrawable) {
+            Drawable inner = ((InsetDrawable) target).getDrawable();
+            if (inner != null) target = inner;
+        }
+        if (target instanceof GradientDrawable) {
+            ((GradientDrawable) target).setColor(color);
+            return;
+        }
+        if (target instanceof ColorDrawable) {
+            ((ColorDrawable) target).setColor(color);
+            return;
+        }
+        Rect padding = new Rect();
+        drawable.getPadding(padding);
+        content.setBackground(panel(color, content.getResources().getDisplayMetrics().density));
+        if (!padding.isEmpty()) content.setPadding(padding.left, padding.top, padding.right, padding.bottom);
     }
 
     private static void styleNativeContent(View view, NativeStyle style) {
