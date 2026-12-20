@@ -461,10 +461,10 @@ final class SettingsNavigation {
                     Settings.HIDE_FEED_PHOTOS.key, Settings.HIDE_FEED_CAROUSELS.key, Settings.HIDE_FEED_LIKED.key,
                     Settings.HIDE_HOME_FEED.key, Settings.HIDE_FEED_PROFESSIONAL.key, Settings.HIDDEN_IN_FAVORITES.key,
                     HushgramPreferenceFragment.HIDDEN_ACCOUNTS_ROW,
-                    Settings.DONT_SEND_FEED_VIEW_HISTORY.key));
+                    Settings.DONT_SEND_FEED_VIEW_HISTORY.key, Settings.HIDE_BLOCKED_POSTS.key));
             split(node, "carousels", L10n.t("Carousels"), keys(Settings.PEEK_CAROUSEL_PAGES.key,
                     Settings.CAROUSEL_ARROWS.key, Settings.CAROUSEL_DOTS_PILL.key, Settings.CAROUSEL_PILL_LOOK.key,
-                    Settings.CAROUSEL_HIDE_NUMBER.key));
+                    Settings.CAROUSEL_HIDE_NUMBER.key, Settings.CAROUSEL_ARROWS_SWAPPED.key, Settings.CAROUSEL_ENDLESS.key));
             split(node, "video-controls", L10n.t("Seeking and replay"), keys(Settings.HOLD_FEED_VIDEO_FAST.key,
                     Settings.FEED_DOUBLE_TAP_SKIP.key, Settings.FEED_DOUBLE_TAP_SKIP_SECONDS.key,
                     Settings.FEED_SEEK_BAR_ON_EDGE.key, Settings.SEEK_BAR_SHAPE.key, Settings.SEEK_PREVIEW.key,
@@ -473,7 +473,7 @@ final class SettingsNavigation {
                     Settings.FEED_SEEK_TIME.key,
                     Settings.FEED_SEEK_TIME_LEFT.key,
                     Settings.FEED_SKIP_ARROWS.key,
-                    Settings.FEED_SEEK_SHAPE.key));
+                    Settings.FEED_SEEK_SHAPE.key, Settings.FEED_SEEK_TIME_TOP.key, Settings.FEED_SEEK_TIME_UNDER_TAGS.key, Settings.FEED_SEEK_SKIP_MUSIC_PHOTOS.key, Settings.HOLD_FEED_VIDEO_KEEP_BADGE.key, Settings.HOLD_FEED_VIDEO_MIDDLE_PAUSES.key));
             split(node, "post-actions", L10n.t("Post buttons and labels"), keys(Settings.HIDE_FEED_FOLLOW.key,
                     Settings.HIDE_FEED_SUBSCRIBE.key, Settings.HIDE_EDITS_LABEL.key, Settings.SAVE_IN_POST_MENU.key,
                     Settings.HIDE_FEED_SAVE_BUTTON.key, Settings.HIDE_FEED_LIKE_BUTTON.key,
@@ -484,7 +484,7 @@ final class SettingsNavigation {
             split(node, "content", L10n.t("Content and suggestions"), keys(Settings.HIDE_FEED_STORY_ROWS.key, Settings.HIDE_CHANNEL_JOIN_BAR.key, Settings.HIDE_SUGGESTED_ACCOUNTS.key, Settings.HIDE_SUGGESTED_POSTS.key, Settings.HIDE_THREADS_POSTS.key, Settings.HIDE_FEED_SURVEYS.key, Settings.HIDE_FEED_SHOPPING.key, Settings.HIDE_FEED_INTEREST.key, Settings.HIDE_CAUGHT_UP_CARD.key, Settings.HIDE_FEED_VIDEOS.key, Settings.HIDE_FEED_PHOTOS.key, Settings.HIDE_FEED_CAROUSELS.key, Settings.HIDE_FEED_LIKED.key, Settings.HIDE_HOME_FEED.key, HushgramPreferenceFragment.HIDDEN_ACCOUNTS_ROW));
             split(node, "home", L10n.t("Home and Following"), keys(Settings.START_ON_FOLLOWING.key, Settings.ONLY_FOLLOWING.key,
                     Settings.LOGO_ON_FOLLOWING.key, Settings.BACK_LEAVES_HOME.key, Settings.KEEP_HOME_PLACE.key,
-                    Settings.FOLLOWING_FALLBACK.key, Settings.FOLLOWING_MIX.key, Settings.FAVORITES_TAB_BAR.key, Settings.FAVORITES_TAB_TARGET.key));
+                    Settings.FOLLOWING_FALLBACK.key, Settings.FOLLOWING_MIX.key, Settings.FAVORITES_TAB_BAR.key, Settings.FAVORITES_TAB_TARGET.key, Settings.START_ON_FAVORITES.key, Settings.FAST_SCROLL_HOME.key));
             split(node, "interaction", L10n.t("Gestures and confirmations"), keys(Settings.STOP_SWIPE_TO_CREATE.key,
                     Settings.STOP_TAB_SWIPING.key, Settings.HOME_SWIPE_OPENS.key, Settings.ASK_BEFORE_LIKE.key, Settings.ASK_BEFORE_REFRESH.key,
                     Settings.LONG_PRESS_TO_ZOOM.key, Settings.LONG_PRESS_ZOOM_STAYS_OPEN.key, Settings.LONG_PRESS_FULL_SCREEN.key,
@@ -502,7 +502,7 @@ final class SettingsNavigation {
                     Settings.ROUNDED_REEL_CORNERS.key, Settings.ROUNDED_STORY_CORNERS.key, Settings.ROUNDED_CORNER_SIZE.key,
                     Settings.AMBIENT_LIGHT.key, Settings.AMBIENT_LIGHT_SPREAD.key, Settings.AMBIENT_LIGHT_SPEED.key,
                     Settings.AMBIENT_LIGHT_BLEND.key,
-                    Settings.EXPAND_CAPTIONS.key,
+                    Settings.EXPAND_CAPTIONS.key, Settings.HIDE_FEED_HASHTAGS.key,
                     Settings.CAPTION_LINES.key));
             remainder(node, L10n.t("Appearance"));
         }
@@ -625,27 +625,27 @@ final class SettingsNavigation {
                     Settings.KEEP_STORY_BUTTONS_BELOW.key, Settings.HIDE_STORY_REPLY_BOX.key,
                     Settings.GLASS_STORY_REPLY_BOX.key, Settings.HIDE_STORY_FOLLOW.key,
                     Settings.STORY_BUTTONS_BY_THUMB.key));
-            split(node, "suggestions", L10n.t("Suggestions and content"), keys(Settings.HIDE_SUGGESTED_STORIES.key, Settings.HIDE_STORY_REWINDS.key, Settings.HIDE_STORY_RECAPS.key, Settings.STOP_LOADING_STORIES.key, Settings.HIDE_MUSIC_CARD.key, Settings.HIDE_STORY_SUGGESTIONS.key, Settings.HIDE_ADD_YOURS_CARDS.key));
+            split(node, "suggestions", L10n.t("Suggestions and content"), keys(Settings.HIDE_SUGGESTED_STORIES.key, Settings.HIDE_STORY_REWINDS.key, Settings.HIDE_STORY_RECAPS.key, Settings.STOP_LOADING_STORIES.key, Settings.HIDE_MUSIC_CARD.key, Settings.HIDE_STORY_SUGGESTIONS.key, Settings.HIDE_ADD_YOURS_CARDS.key, Settings.HIDE_MUTED_STORIES.key, Settings.HIDE_WATCHED_STORIES.key, Settings.HIDE_PAGE_STORIES.key));
             split(node, "playback", L10n.t("Playback and gestures"), keys(Settings.STORY_SEEK_BAR_POSITION.key, Settings.STORY_SEEK_BAR.key, Settings.STORY_SEEK_BAR_LOOK.key, Settings.STORY_SEEK_TIME.key, Settings.STORY_SEEK_TIME_LEFT.key,
                     Settings.BLOCK_STORY_AUTO_ADVANCE.key, Settings.LOOP_STORIES.key, Settings.START_STORIES_WITH_SOUND.key,
-                    Settings.STOP_STORY_SWIPE_REPLY.key, Settings.KEEP_STORIES_PLAYING_ON_ZOOM.key, Settings.SMOOTH_STORY_OPEN.key));
+                    Settings.STOP_STORY_SWIPE_REPLY.key, Settings.KEEP_STORIES_PLAYING_ON_ZOOM.key, Settings.SMOOTH_STORY_OPEN.key, Settings.START_STORIES_ON_SILENT.key, Settings.STOP_STORY_SIDE_TAPS.key, Settings.STORY_DOUBLE_TAP_SKIP.key, Settings.STORY_MIDDLE_TAP_PAUSE.key, Settings.HOLD_STORY_FAST.key, Settings.HOLD_STORY_FAST_SIDES.key, Settings.STORY_REEL_SHARE_PAUSE.key));
             split(node, "privacy", L10n.t("Privacy and actions"), keys(Settings.VIEW_STORIES_ANONYMOUSLY.key, Settings.MARK_STORIES_SEEN.key, Settings.GRAY_OUT_WATCHED_STORIES.key, Settings.VIEW_LIVE_ANONYMOUSLY.key, Settings.SHOW_STORY_MENTIONS.key, Settings.DOWNLOAD_STORIES.key, Settings.UPLOAD_STORIES_AT_FULL_QUALITY.key,
                     Settings.STORY_VIEWERS.key,
                     HushgramPreferenceFragment.STORY_VIEWERS_ROW,
-                    HushgramPreferenceFragment.CLEAR_STORY_VIEWERS));
+                    HushgramPreferenceFragment.CLEAR_STORY_VIEWERS, Settings.HIDE_STORY_COMMENTS.key));
             split(node, "fonts", L10n.t("Fonts and emoji"), keys(Settings.STORY_FONTS.key, Settings.STORY_EMOJI.key, HushgramPreferenceFragment.STORY_FONTS_ROW));
             split(node, "tray", L10n.t("Story tray"), keys(Settings.HIDE_STORIES_TRAY.key, Settings.KEEP_TRAY_IN_FEED.key,
                     Settings.FILTER_TRAY_BY_BADGE.key, Settings.TRAY_BADGE.key, Settings.STORY_RING.key,
                     Settings.STORY_RING_SCALE.key, Settings.STORY_RING_COLOR.key, Settings.ACCENT_RINGS_SOLID.key, Settings.STORY_PRIORITY.key,
                     Settings.STORY_PRIORITY_ACCOUNTS.key,
-                    Settings.HIDE_OTHER_STORY_RINGS.key,
+                    Settings.HIDE_OTHER_STORY_RINGS.key, Settings.HIDE_TRAY_LIVE.key,
                     Settings.STORY_RING_CUSTOM.key,
                     Settings.STORY_RING_CUSTOM_END.key,
                     Settings.STORY_RING_THICKNESS.key));
             split(node, "viewer-controls", L10n.t("Viewer controls"), keys(Settings.STORY_SPEED_IN_MENU.key, Settings.STORY_COPY_TEXT_IN_MENU.key, Settings.STORY_SPEED_BUTTON.key,
                     Settings.HIDE_STORY_REPLY_BOX.key,
                     Settings.HIDE_STORY_FOLLOW.key, Settings.SHOW_STORY_TIME.key, Settings.STORY_TIME_MODE.key,
-                    Settings.DOWNLOAD_BUTTON_ON_STORIES.key, Settings.TEXT_BUTTON_ON_STORIES.key, Settings.MARK_LIVE_SEEN.key));
+                    Settings.DOWNLOAD_BUTTON_ON_STORIES.key, Settings.TEXT_BUTTON_ON_STORIES.key, Settings.MARK_LIVE_SEEN.key, Settings.WHOLE_STORY_IN_STORY_MENU.key, Settings.STORY_CONTROLS_OFF_STORY.key, Settings.STORY_MOVE_BUTTONS.key, Settings.STORY_VIEWERS_SEARCH.key));
             remainder(node, L10n.t("Viewer appearance"));
         }
         if (icon.equals(SettingsIcons.TAB_BAR)) {
@@ -661,7 +661,7 @@ final class SettingsNavigation {
                     Settings.GLASS_TAB_BAR_TAP_SOUND.key, Settings.GLASS_TAB_BAR_TAP_SOUND_VOLUME.key));
             split(node, "tabs", L10n.t("Tabs and order"), keys(Settings.HIDE_HOME_TAB.key, Settings.HIDE_REELS_TAB.key, Settings.SHOW_REELS_TAB.key, Settings.HIDE_SEARCH_TAB.key, Settings.HIDE_CREATE_TAB.key, Settings.HIDE_PROFILE_TAB.key, Settings.SHOW_MESSAGES_TAB.key, Settings.HIDE_MESSAGES_TAB.key, Settings.SHOW_ACTIVITY_TAB.key, Settings.TAB_ICON_SIZE.key, Settings.FULL_SIZE_REELS_ICON.key, Settings.TAB_ORDER.key, Settings.START_TAB.key, Settings.TAB_BAR_LAYOUT.key));
             split(node, "header", L10n.t("Header buttons and titles"), keys(Settings.HIDE_HOME_CREATE_BUTTON.key, Settings.HIDE_HOME_NOTIFICATIONS_BUTTON.key, Settings.SEARCH_BUTTON_ON_HOME.key, Settings.MESSAGES_BUTTON_ON_HOME.key, Settings.HIDE_HOME_MESSAGES_BUTTON.key, Settings.GHOST_BUTTON_ON_HOME.key, Settings.SETTINGS_BUTTON_ON_HOME.key, Settings.MENU_BUTTON_ON_HOME.key, Settings.HISTORY_BUTTON_ON_HOME.key, Settings.HEART_COUNT.key, Settings.CENTER_HOME_LOGO.key, Settings.CENTER_PROFILE_NAME.key, Settings.CENTER_SCREEN_TITLES.key, Settings.TITLES_AT_START.key,
-                    Settings.HIDE_MESSAGES_BADGE.key));
+                    Settings.HIDE_MESSAGES_BADGE.key, Settings.LOGOUT_IN_HOME_MENU.key));
             split(node, "behavior", L10n.t("Scrolling and visibility"), keys(Settings.GLASS_TAB_BAR_SHRINK_ON_SCROLL.key, Settings.GLASS_TAB_BAR_SLIDE.key, Settings.GLASS_TAB_BAR_HAPTICS.key, Settings.GLASS_TAB_BAR_HAPTIC_STYLE.key, Settings.GLASS_TAB_BAR_HIDE_ON_SCROLL.key, Settings.GLASS_TAB_BAR_REELS_HIDE.key,
                     Settings.GLASS_TAB_BAR_HOLD_LENS.key));
             remainder(node, L10n.t("Glass style"));
@@ -672,7 +672,7 @@ final class SettingsNavigation {
                     Settings.HOLD_FINGERS.key, Settings.HOLD_TIME.key, Settings.SEND_DOWNLOADS_TO_APP.key,
                     Settings.OPEN_IN_PLAYER.key));
             split(node, "media", L10n.t("Media types"), keys(Settings.DOWNLOAD_VIDEOS.key, Settings.DOWNLOAD_FEED_COVER.key, Settings.DOWNLOAD_PHOTOS.key, Settings.POST_DETAILS.key, Settings.DOWNLOAD_CHOOSE_PAGES.key, Settings.FEED_DOWNLOAD_BUTTON.key, Settings.FEED_DOWNLOAD_ALL_PAGES.key, Settings.HOLD_TO_DOWNLOAD.key, Settings.HOLD_FINGERS.key, Settings.HOLD_TIME.key, Settings.DOWNLOAD_VOICE_MESSAGES.key, Settings.OPEN_IN_PLAYER.key, Settings.SEND_DOWNLOADS_TO_APP.key,
-                    Settings.SAVE_PHOTOS_AT_FULL_SIZE.key,
+                    Settings.SAVE_PHOTOS_AT_FULL_SIZE.key, Settings.SAVE_DM_MEDIA.key, Settings.SAVE_PHOTO_SCRUB.key,
                     Settings.POST_MENU_BLOCK.key,
                     Settings.POST_MENU_SPEED.key));
             split(node, "profiles", L10n.t("Profile actions"), keys(Settings.SAVE_PROFILE_PICTURES.key, Settings.VIEW_PROFILE_PICTURES.key, Settings.COPY_PROFILE_TEXT.key, Settings.PROFILE_EXTRAS_BUTTON.key,
@@ -697,8 +697,8 @@ final class SettingsNavigation {
                     Settings.HIDE_DM_COMPOSE_BUTTON.key, Settings.SETTINGS_BUTTON_IN_DM_HEADER.key,
                     Settings.HIDE_INBOX_SEARCH.key, Settings.HIDE_INBOX_SUGGESTIONS.key, Settings.HIDE_INSTANTS.key,
                     Settings.FULL_SCREEN_MESSAGES.key, HushgramPreferenceFragment.PINNED_CHATS_ROW,
-                    Settings.HIDE_NEW_MESSAGE_SUGGESTIONS.key));
-            split(node, "controls", L10n.t("Chat appearance and behavior"), keys(Settings.KEEP_IN_CHAT.key, Settings.HIDE_KINDNESS_REMINDER.key, Settings.GLASS_CHAT.key,
+                    Settings.HIDE_NEW_MESSAGE_SUGGESTIONS.key, Settings.INBOX_TABS.key, Settings.FAST_SCROLL_CHATS.key, Settings.SKIP_MAP_INTRO.key));
+            split(node, "controls", L10n.t("Chat appearance and behavior"), keys(Settings.KEEP_IN_CHAT.key, Settings.HIDE_KINDNESS_REMINDER.key, Settings.GLASS_CHAT.key, Settings.CHAT_BACKGROUND.key, Settings.CHAT_GROUPS.key, Settings.COPY_CHAT_BUTTON_LINKS.key,
                     Settings.MESSAGE_TAP_ACTIONS.key, Settings.MESSAGE_TAP_REACTIONS.key, Settings.HIDE_MESSAGE_ACTIONS.key, Settings.MORE_MESSAGE_ACTIONS.key, Settings.HELD_MESSAGE_BLUR.key,
                     Settings.ASK_BEFORE_CALL.key, Settings.HIDE_CALL_BUTTONS.key, Settings.HIDE_VIDEO_CALL_BUTTON.key,
                     Settings.HIDE_AUDIO_CALL_BUTTON.key, Settings.HIDE_BLEND_BUTTON.key,
@@ -722,7 +722,7 @@ final class SettingsNavigation {
         if (icon.equals(SettingsIcons.LAYOUT)) {
             split(node, "accent", L10n.t("Accent colors"), keys(Settings.ACCENT_CUSTOM.key, Settings.ACCENT_COLOR.key, Settings.ACCENT_HUE.key,
                     Settings.ACCENT_BADGES.key, Settings.ACCENT_ICONS.key, Settings.ACCENT_RINGS.key,
-                    Settings.ACCENT_BACKGROUNDS.key, Settings.ACCENT_RINGS_SOLID.key, Settings.THEME_NATIVE_POPUPS.key, LayoutCategory.PURE_BLACK_HINT_ROW,
+                    Settings.ACCENT_BACKGROUNDS.key, Settings.ACCENT_RINGS_SOLID.key, Settings.ACCENT_TEXT.key, Settings.ACCENT_SUBTEXT.key, Settings.ACCENT_PILLS.key, Settings.ACCENT_REELS.key, Settings.ACCENT_REEL_TEXT.key, Settings.THEME_NATIVE_POPUPS.key, LayoutCategory.PURE_BLACK_HINT_ROW,
                     Settings.CLASSIC_COLORS.key));
             split(node, "fonts", L10n.t("Fonts and emoji"), keys(Settings.FONT.key, Settings.NOTO_EMOJI.key, Settings.EMOJI_FONT.key,
                     Settings.TEXT_SIZE.key));
@@ -730,7 +730,7 @@ final class SettingsNavigation {
         }
         if (icon.equals(SettingsIcons.PLAYBACK)) {
             split(node, "background", L10n.t("Background and picture in picture"), keys(Settings.KEEP_PLAYING_IN_BACKGROUND.key,
-                    Settings.REELS_PICTURE_IN_PICTURE.key, Settings.STORIES_PICTURE_IN_PICTURE.key));
+                    Settings.REELS_PICTURE_IN_PICTURE.key, Settings.STORIES_PICTURE_IN_PICTURE.key, Settings.REELS_PIP_KEEP_PLAYING.key, Settings.REELS_PIP_PLAY_BUTTON.key, Settings.REELS_PIP_SKIP_BUTTONS.key, Settings.REELS_PIP_STILLS.key));
             split(node, "quality", L10n.t("Quality and data"), keys(Settings.DEFAULT_PLAYBACK_QUALITY.key,
                     Settings.PLAYBACK_QUALITY.key, Settings.QUALITY_TAB_TARGET.key, Settings.DATA_SAVER.key,
                     Settings.DATA_SAVER_MOBILE_DATA_ONLY.key, Settings.TURN_OFF_HDR_BOOSTS.key,
