@@ -18,7 +18,7 @@ My contributions include the settings interface rework, chat popup styling and s
 
 I started this out of personal interest in interface design. It is not a critique of HushGram's original UI: everyone has their own preferences and likes different interfaces. I wanted to try a layout that suits mine, and I am sharing it for anyone who likes the same approach.
 
-This checkout integrates upstream HushGram **0.0.26** for Instagram **459.0.0.47.68**. Add the InstaPrime source in Morphe to patch and install the supported Instagram build.
+InstaPrime 0.0.26 includes 219 patches for Instagram 459.0.0.47.68 and integrates upstream HushGram 0.0.26. Add the InstaPrime source in Morphe to patch and install the supported Instagram build.
 
 ## Updates and maintenance
 
@@ -43,6 +43,10 @@ I built on HushGram's existing settings and patch infrastructure, focusing on ho
 - **Dialogs:** rounded selection indicators, tonal backgrounds for selected and unselected choices, borderless text fields, vertically stacked full-width actions, and a redesigned restart notice.
 - **Section controls:** **Show Enable all controls** is off by default in Settings entry. When enabled, pages with at least five available switches offer the bulk control. It respects each switch's availability and validation.
 - **Settings navigation:** larger pages are split into smaller sections. Search highlights the exact setting after scrolling to it. The header shows the current page icon and a compact back button on the right.
+- **Settings organization:** Reels and the other settings categories keep related controls in their intended subgroups, with count controls under Content filters.
+- **Menus and popups:** Settings option menus and story button menus use the shared Material styling with icons. Native 459 context menus stay opaque, and holding a message in a chat no longer crashes.
+- **Comment media viewer:** Full-screen comment photos and GIFs use the Material viewer background and round the displayed media corners.
+- **Tab bar highlight:** The selected-tab highlight under the glass pill is neutral, with no blue tint.
 - **Settings appearance:** the page and status bar share a darker accent backdrop that separates the rows from the page. Selected choices use a tonal fill, and the glass tab bar preview sits in a centered card.
 - **Call controls and downloads:** hide audio and video call buttons independently. Enable **Use chosen folder for chat downloads** to save chat photos and videos alongside regular downloads. Chat media uses its usual gallery folders by default.
 - **Inbox colors:** chat rows can use the selected accent background and press highlight. Standard Activity rows and the inbox's contact and friend prompts can still appear black. The **About this story** sheet still needs matching row styling.
@@ -320,11 +324,9 @@ Keep a backup of your Morphe signing key. Android requires the same key to updat
 
 The original HushGram releases and patch source remain available from [SysAdminDoc/HushGram](https://github.com/SysAdminDoc/HushGram). SysAdminDoc and the upstream contributors maintain those releases; my UI build is separate.
 
-## Development branch compatibility
+## Release information
 
-The development checkout now includes parent **0.0.26** and targets Instagram **459.0.0.47.68**. Focused native-hook and UI regression checks pass in this checkout; a new release build remains pending, so the published release below is unchanged.
-
-The published [InstaPrime 0.0.21 release](https://github.com/FarhanZafarr-9/InstaPrime/releases/tag/v0.0.21%2Binstaprime.1) targets Instagram **456.0.0.53.78** and includes the latest parent changes. Release assets include the MPP, SBOM, build information and SHA-256 checksums. Focused native and UI checks passed with two native cases skipped; a full device walkthrough and full upstream gate were not performed.
+The latest [InstaPrime 0.0.26 release](https://github.com/FarhanZafarr-9/InstaPrime/releases/tag/v0.0.26) includes 219 patches for Instagram **459.0.0.47.68** and integrates upstream HushGram 0.0.26. Focused native-hook and UI regression checks passed in this checkout, and the bundle passed its integrity checks; a full upstream fixture gate and automated device walkthrough were not run. Release assets include the MPP, SBOM, build identity and SHA-256 checksums.
 
 ## Build from source
 

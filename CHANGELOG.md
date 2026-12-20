@@ -4,6 +4,21 @@ InstaPrime releases, newest first. Earlier entries retain the upstream release h
 
 ## Unreleased
 
+## 0.0.26 (2026-12-20)
+
+### Improvements
+
+* **Parent update:** Updated to HushGram 0.0.26 for Instagram 459.0.0.47.68. Includes upstream 459 compatibility updates and requires Morphe Manager 2.11.0 or newer.
+* **Settings polish:** Removed settings row hairlines, fixed broken text strings, and added danger-red accents for dangerous switches and overview danger tags.
+* **Material settings palette:** Settings pages use context-derived Material light tones on Android 12 and newer and keep Material dark surfaces consistent.
+* **Settings organization:** Reorganized Reels and other setting subgroups so count controls sit under Content filters and misplaced controls stay with related sections.
+* **Menus:** Settings option menus and story button menus now use styled Material popups with icons. Instagram 459 prism context menus stay opaque without the native preview layer.
+* **Chat fixes:** Fixed the message-hold verification crash on 459, hardened native chat popup hooks, and preserved native popup behavior.
+* **Comment media viewer:** Full-screen comment photos and GIFs use the Material viewer background and round the media corners by clipping the exact displayed image bounds.
+* **Tab bar:** The selected-tab highlight under the glass pill is neutral and no longer picks up a blue tint.
+* **Installation:** Use stock Instagram 459.0.0.47.68 and Morphe Manager 2.11.0 or newer. Refresh the InstaPrime source in Morphe Manager after release.
+* **Credits:** Core patches and upstream maintenance are by SysAdminDoc and HushGram contributors, with support at https://ko-fi.com/X8K126YVER.
+
 ## 0.0.22 (2026-11-24)
 
 ### Improvements
