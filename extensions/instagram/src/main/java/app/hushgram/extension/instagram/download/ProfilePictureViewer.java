@@ -13,6 +13,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
@@ -481,6 +482,7 @@ final class ProfilePictureViewer {
         private final ScaleGestureDetector pinch;
         private final GestureDetector touch;
         private float fit = 1f;
+        private float cornerRadius;
 
         ZoomView(Context context) {
             super(context);
@@ -524,11 +526,25 @@ final class ProfilePictureViewer {
             fitToView();
         }
 
+        /** Rounds the corners of exactly the picture's shown bounds, without adding any cover behind it. */
+        void setCornerRadius(float radius) { cornerRadius = Math.max(0f, radius); invalidate(); }
+
         @Override protected void onDraw(Canvas canvas) {
             // A picture lent by a feed post goes away when Instagram lets go of it, and drawing it then would crash.
             Drawable drawable = getDrawable();
             Bitmap bitmap = drawable instanceof BitmapDrawable ? ((BitmapDrawable) drawable).getBitmap() : null;
             if (bitmap != null && bitmap.isRecycled()) return;
+            if (cornerRadius > 0f && drawable != null && drawable.getIntrinsicWidth() > 0 && drawable.getIntrinsicHeight() > 0) {
+                RectF shown = new RectF(0f, 0f, drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
+                getImageMatrix().mapRect(shown);
+                Path clip = new Path();
+                clip.addRoundRect(shown, cornerRadius, cornerRadius, Path.Direction.CW);
+                int save = canvas.save();
+                canvas.clipPath(clip);
+                super.onDraw(canvas);
+                canvas.restoreToCount(save);
+                return;
+            }
             super.onDraw(canvas);
         }
 

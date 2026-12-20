@@ -270,19 +270,21 @@ public final class CommentGifViewer {
         Screen(Activity activity, @Nullable Details details, boolean photo) {
             this.activity = activity;
             this.photo = photo;
+            ScreenColors colors = ScreenColors.forScreen(activity);
             dialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
             LinearLayout root = new LinearLayout(activity);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackgroundColor(ScreenColors.DEFAULT.background);
+            root.setBackgroundColor(colors.background);
             FrameLayout preview = new FrameLayout(activity);
             root.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
             picture = new ProfilePictureViewer.ZoomView(activity);
+            picture.setCornerRadius(16 * activity.getResources().getDisplayMetrics().density);
             picture.setVisibility(View.INVISIBLE);
             preview.addView(picture, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
             spinner = new ProgressBar(activity);
-            spinner.setIndeterminateTintList(ColorStateList.valueOf(ScreenColors.DEFAULT.heading));
+            spinner.setIndeterminateTintList(ColorStateList.valueOf(colors.heading));
             spinner.setContentDescription(L10n.t(activity, "Loading the picture..."));
             spinner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             preview.addView(spinner, new FrameLayout.LayoutParams(Dim.dp(48), Dim.dp(48), Gravity.CENTER));
@@ -291,7 +293,7 @@ public final class CommentGifViewer {
             if (shownName != null) {
                 name = new TextView(activity);
                 name.setText(shownName);
-                name.setTextColor(ScreenColors.DEFAULT.heading);
+                name.setTextColor(colors.heading);
                 name.setTextSize(16);
                 name.setMaxLines(2);
                 name.setEllipsize(TextUtils.TruncateAt.END);
@@ -309,7 +311,7 @@ public final class CommentGifViewer {
             LinearLayout tools = new LinearLayout(activity);
             tools.setOrientation(LinearLayout.HORIZONTAL);
             tools.setBaselineAligned(false);
-            tools.setBackgroundColor(ScreenColors.DEFAULT.background);
+            tools.setBackgroundColor(colors.background);
             tools.setPaddingRelative(Dim.dp(16), Dim.dp(12), Dim.dp(16), 0);
             if (shownName != null) {
                 copy = new Button(activity);
@@ -341,7 +343,7 @@ public final class CommentGifViewer {
             LinearLayout bar = new LinearLayout(activity);
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            bar.setBackgroundColor(ScreenColors.DEFAULT.background);
+            bar.setBackgroundColor(colors.background);
             bar.setPaddingRelative(Dim.dp(16), Dim.dp(12), Dim.dp(16), Dim.dp(16));
             close = new Button(activity);
             close.setText(L10n.t(activity, "Close"));
@@ -361,7 +363,7 @@ public final class CommentGifViewer {
             root.requestFocus();
 
             dialog.setContentView(root);
-            ProfilePictureViewer.Screen.fill(dialog.getWindow(), ScreenColors.DEFAULT.background);
+            ProfilePictureViewer.Screen.fill(dialog.getWindow(), colors.background);
             dialog.setOnDismissListener(shut -> {
                 watch.cancel();
                 Drawable shown = picture.getDrawable();
