@@ -415,15 +415,17 @@ public final class SavedProfilesPage {
     static final int FOLDERS = 3;
 
     /** What a long press on a row offers: copying the username, its folders, and taking the account off the list. */
-    static void fill(Menu menu) {
-        menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username"));
-        menu.add(Menu.NONE, FOLDERS, Menu.NONE, L10n.t("Choose folders"));
-        menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from saved"));
+    static void fill(Menu menu) { fill(null, menu); }
+
+    static void fill(Context context, Menu menu) {
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username")), SettingsIcons.PERSON);
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, FOLDERS, Menu.NONE, L10n.t("Choose folders")), SettingsIcons.STORAGE);
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from saved")), SettingsIcons.DELETE);
     }
 
     private boolean options(View anchor, SavedProfiles.Profile profile) {
         PopupMenu menu = new StyledPopupMenu(anchor.getContext(), anchor);
-        fill(menu.getMenu());
+        fill(anchor.getContext(), menu.getMenu());
         menu.setOnMenuItemClickListener(item -> pick(item.getItemId(), profile));
         GlassMenu.pop(menu, anchor);
         return true;

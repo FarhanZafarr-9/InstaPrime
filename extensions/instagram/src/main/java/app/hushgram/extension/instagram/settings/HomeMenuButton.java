@@ -133,8 +133,8 @@ public final class HomeMenuButton {
         try {
             if (!Utils.settingsReady() || HushgramPause.isPaused()) return;
             PopupMenu menu = new StyledPopupMenu(view.getContext(), view);
-            fill(menu.getMenu());
             Context context = view.getContext();
+            fill(context, menu.getMenu());
             menu.setOnMenuItemClickListener(item -> pick(item, context));
             GlassMenu.pop(menu, view);
             HookStatus.counted(ROUTE, OPENED);
@@ -149,17 +149,21 @@ public final class HomeMenuButton {
      * The entries: the history, Ghost mode with its check when this build has it, settings, and Log
      * out last while its switch is on and this build reaches Instagram's own Log out (#850).
      */
-    static void fill(Menu menu) {
-        menu.add(Menu.NONE, HISTORY, Menu.NONE, L10n.t("Viewing history"));
+    static void fill(Menu menu) { fill(null, menu); }
+
+    static void fill(Context context, Menu menu) {
+        MenuItem history = menu.add(Menu.NONE, HISTORY, Menu.NONE, L10n.t("Viewing history"));
+        SettingsIcons.menuIcon(context, history, SettingsIcons.UPDATES);
         List<BooleanSetting> switches = GhostMode.picked(GhostMode.switches(PatchFamily.inThisBuild()));
         if (!switches.isEmpty()) {
             MenuItem ghost = menu.add(Menu.NONE, GHOST, Menu.NONE, L10n.t("Ghost mode"));
             ghost.setCheckable(true);
             ghost.setChecked(GhostMode.on(switches));
+            SettingsIcons.menuIcon(context, ghost, SettingsIcons.HIDDEN);
         }
-        menu.add(Menu.NONE, SETTINGS, Menu.NONE, L10n.t("HushGram settings"));
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, SETTINGS, Menu.NONE, L10n.t("HushGram settings")), SettingsIcons.SETTINGS);
         if (Settings.LOGOUT_IN_HOME_MENU.get() && logout.wired()) {
-            menu.add(Menu.NONE, LOGOUT, Menu.NONE, L10n.t("Log out"));
+            SettingsIcons.menuIcon(context, menu.add(Menu.NONE, LOGOUT, Menu.NONE, L10n.t("Log out")), SettingsIcons.BACK);
         }
     }
 

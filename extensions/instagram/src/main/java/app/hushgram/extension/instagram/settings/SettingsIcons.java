@@ -15,6 +15,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.Base64;
+import android.view.MenuItem;
 
 import androidx.annotation.Nullable;
 
@@ -48,6 +49,12 @@ public final class SettingsIcons {
 
     /** Each icon decoded once. The page is built on the main thread, and every row carries one. */
     private static final Map<String, Bitmap> DECODED = new HashMap<>();
+
+    /** Adds one of the page's Material icons to a settings options menu item, when a context is available. */
+    static void menuIcon(@Nullable Context context, MenuItem item, String glyph) {
+        if (context == null || item == null || glyph == null) return;
+        item.setIcon(icon(context, glyph, ScreenColors.current().title));
+    }
 
     static Drawable icon(Context context, String encoded, int color) {
         BitmapDrawable icon = new BitmapDrawable(context.getResources(), bitmap(encoded));

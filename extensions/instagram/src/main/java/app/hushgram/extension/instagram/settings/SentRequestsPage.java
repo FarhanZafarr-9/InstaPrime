@@ -211,14 +211,16 @@ public final class SentRequestsPage {
     static final int REMOVE = 2;
 
     /** What a long press on a row offers: copying the username, and taking the account off the list. */
-    static void fill(Menu menu) {
-        menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username"));
-        menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from the list"));
+    static void fill(Menu menu) { fill(null, menu); }
+
+    static void fill(Context context, Menu menu) {
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username")), SettingsIcons.PERSON);
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from the list")), SettingsIcons.DELETE);
     }
 
     private boolean options(View anchor, SentRequests.Request request) {
-        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
-        fill(menu.getMenu());
+        PopupMenu menu = new StyledPopupMenu(anchor.getContext(), anchor);
+        fill(anchor.getContext(), menu.getMenu());
         menu.setOnMenuItemClickListener(item -> pick(item.getItemId(), request));
         GlassMenu.pop(menu, anchor);
         return true;

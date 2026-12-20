@@ -227,14 +227,18 @@ final class ProfileHistoryPage {
      * What a long press on [change] offers: copying the old username or the old bio, or viewing the
      * old picture full screen and saving it to the gallery.
      */
-    static void fill(Menu menu, ProfileHistory.Past change) {
-        if (change.entry.field == Field.USERNAME) menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username"));
+    static void fill(Menu menu, ProfileHistory.Past change) { fill(null, menu, change); }
+
+    static void fill(Context context, Menu menu, ProfileHistory.Past change) {
+        if (change.entry.field == Field.USERNAME) {
+            SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username")), SettingsIcons.PERSON);
+        }
         if (change.entry.field == Field.BIO && !change.entry.value.isEmpty()) {
-            menu.add(Menu.NONE, COPY_BIO, Menu.NONE, L10n.t("Copy bio"));
+            SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_BIO, Menu.NONE, L10n.t("Copy bio")), SettingsIcons.WRITING);
         }
         if (change.entry.field == Field.PICTURE) {
-            menu.add(Menu.NONE, VIEW_PICTURE, Menu.NONE, L10n.t("View picture"));
-            menu.add(Menu.NONE, SAVE_PICTURE, Menu.NONE, L10n.t("Save picture"));
+            SettingsIcons.menuIcon(context, menu.add(Menu.NONE, VIEW_PICTURE, Menu.NONE, L10n.t("View picture")), SettingsIcons.SEARCH);
+            SettingsIcons.menuIcon(context, menu.add(Menu.NONE, SAVE_PICTURE, Menu.NONE, L10n.t("Save picture")), SettingsIcons.DOWNLOADS);
         }
     }
 

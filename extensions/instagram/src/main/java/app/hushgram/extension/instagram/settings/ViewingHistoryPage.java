@@ -414,21 +414,23 @@ final class ViewingHistoryPage {
      * link, its poster's profile, copying the account's username, and taking it or everything from
      * its account off the list (#228). The account's rows come only with an account to go by.
      */
-    static void fill(Menu menu, ViewingHistory.Row row) {
+    static void fill(Menu menu, ViewingHistory.Row row) { fill(null, menu, row); }
+
+    static void fill(Context context, Menu menu, ViewingHistory.Row row) {
         boolean account = !ViewingHistory.account(row).isEmpty();
         boolean linked = link(row) != null;
-        if (account) menu.add(Menu.NONE, SHOW_ACCOUNT, Menu.NONE, L10n.t("Show all from this account"));
-        if (linked) menu.add(Menu.NONE, OPEN, Menu.NONE, L10n.t("Open"));
-        if (linked) menu.add(Menu.NONE, COPY_LINK, Menu.NONE, L10n.t("Copy link"));
-        if (profileLink(row) != null) menu.add(Menu.NONE, OPEN_PROFILE, Menu.NONE, L10n.t("Open profile"));
-        if (account) menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username"));
-        menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from history"));
-        if (account) menu.add(Menu.NONE, REMOVE_ACCOUNT, Menu.NONE, L10n.t("Remove all from this account"));
+        if (account) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, SHOW_ACCOUNT, Menu.NONE, L10n.t("Show all from this account")), SettingsIcons.PERSON);
+        if (linked) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, OPEN, Menu.NONE, L10n.t("Open")), SettingsIcons.OPENING);
+        if (linked) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_LINK, Menu.NONE, L10n.t("Copy link")), SettingsIcons.LINKS);
+        if (profileLink(row) != null) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, OPEN_PROFILE, Menu.NONE, L10n.t("Open profile")), SettingsIcons.PERSON);
+        if (account) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, COPY_USERNAME, Menu.NONE, L10n.t("Copy username")), SettingsIcons.PERSON);
+        SettingsIcons.menuIcon(context, menu.add(Menu.NONE, REMOVE, Menu.NONE, L10n.t("Remove from history")), SettingsIcons.DELETE);
+        if (account) SettingsIcons.menuIcon(context, menu.add(Menu.NONE, REMOVE_ACCOUNT, Menu.NONE, L10n.t("Remove all from this account")), SettingsIcons.DELETE);
     }
 
     private void options(View anchor, ViewingHistory.Row row) {
         PopupMenu menu = new StyledPopupMenu(anchor.getContext(), anchor);
-        fill(menu.getMenu(), row);
+        fill(anchor.getContext(), menu.getMenu(), row);
         menu.setOnMenuItemClickListener(item -> pick(item.getItemId(), row));
         GlassMenu.pop(menu, anchor);
     }
