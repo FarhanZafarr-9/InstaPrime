@@ -17,34 +17,42 @@ public final class MessageMenuPosition {
     private MessageMenuPosition() { }
 
     public static void remember(PopupWindow popup) {
-        View content = popup.getContentView();
-        if (content == null) return;
-        Anchor anchor = new Anchor(content);
-        latest = anchor;
-        content.getViewTreeObserver().addOnPreDrawListener(anchor);
-        content.addOnAttachStateChangeListener(anchor);
+        try {
+            View content = popup == null ? null : popup.getContentView();
+            if (content == null) return;
+            Anchor anchor = new Anchor(content);
+            latest = anchor;
+            content.getViewTreeObserver().addOnPreDrawListener(anchor);
+            content.addOnAttachStateChangeListener(anchor);
+        } catch (Throwable ignored) {
+            // Placement is optional; a missing anchor keeps Instagram's own position.
+        }
     }
 
     /** Native X can be an offset from either edge, depending on message direction. */
     public static int primaryX(int nativeX) {
-        Anchor anchor = latest;
-        if (anchor == null || anchor.detached != 0) return nativeX;
-        View content = anchor.content.get();
-        Activity host = anchor.activity.get();
-        if (content == null || host == null || host.isDestroyed()) return nativeX;
-        Rect frame = new Rect();
-        View decor = host.getWindow().getDecorView();
-        decor.getWindowVisibleDisplayFrame(frame);
-        if (frame.isEmpty()) return nativeX;
-        int width = content.getMeasuredWidth();
-        if (width <= 0) {
-            content.measure(View.MeasureSpec.makeMeasureSpec(frame.width(), View.MeasureSpec.AT_MOST),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            width = content.getMeasuredWidth();
+        try {
+            Anchor anchor = latest;
+            if (anchor == null || anchor.detached != 0) return nativeX;
+            View content = anchor.content.get();
+            Activity host = anchor.activity.get();
+            if (content == null || host == null || host.isDestroyed() || host.getWindow() == null) return nativeX;
+            Rect frame = new Rect();
+            View decor = host.getWindow().getDecorView();
+            decor.getWindowVisibleDisplayFrame(frame);
+            if (frame.isEmpty()) return nativeX;
+            int width = content.getMeasuredWidth();
+            if (width <= 0) {
+                content.measure(View.MeasureSpec.makeMeasureSpec(frame.width(), View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                width = content.getMeasuredWidth();
+            }
+            int[] origin = new int[2];
+            decor.getLocationOnScreen(origin);
+            return insetPrimary(nativeX, width, frame.right - origin[0], edgeGap(content));
+        } catch (Throwable ignored) {
+            return nativeX;
         }
-        int[] origin = new int[2];
-        decor.getLocationOnScreen(origin);
-        return insetPrimary(nativeX, width, frame.right - origin[0], edgeGap(content));
     }
 
     static int insetPrimary(int offset, int width, int right, int gap) {
@@ -75,11 +83,12 @@ public final class MessageMenuPosition {
     /** Called from the verified native actions fragment, once its own view has been created. */
     public static void actionsCreated(Object fragment, View root) {
         try {
+            if (root == null) return;
             TrayAnchor anchor = new TrayAnchor(root, fragment);
             root.getViewTreeObserver().addOnPreDrawListener(anchor);
             root.addOnAttachStateChangeListener(anchor);
             app.hushgram.extension.shared.diagnostics.HookStatus.counted("Message reaction tray", "native actions root captured");
-        } catch (RuntimeException ignored) {
+        } catch (Throwable ignored) {
             // Unknown model/layout variants keep native placement.
         }
     }
@@ -94,7 +103,7 @@ public final class MessageMenuPosition {
             this.root = new WeakReference<>(root); this.fragment = new WeakReference<>(fragment);
         }
         @Override public boolean onPreDraw() {
-            try { align(); } catch (RuntimeException ignored) { }
+            try { align(); } catch (Throwable ignored) { }
             return true;
         }
         private void align() {
@@ -123,12 +132,14 @@ public final class MessageMenuPosition {
         }
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) {
-            if (view.getViewTreeObserver().isAlive()) view.getViewTreeObserver().removeOnPreDrawListener(this);
-            view.removeOnAttachStateChangeListener(this);
-            View row = tray.get();
-            if (row != null && Math.abs(row.getTranslationX() - lastTranslation) <= 0.5f) {
-                row.setTranslationX(lastTranslation - shifted);
-            }
+            try {
+                if (view.getViewTreeObserver().isAlive()) view.getViewTreeObserver().removeOnPreDrawListener(this);
+                view.removeOnAttachStateChangeListener(this);
+                View row = tray.get();
+                if (row != null && Math.abs(row.getTranslationX() - lastTranslation) <= 0.5f) {
+                    row.setTranslationX(lastTranslation - shifted);
+                }
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -139,28 +150,32 @@ public final class MessageMenuPosition {
     }
 
     public static void showMore(PopupWindow popup, View host, int gravity, int x, int y) {
-        Anchor anchor = latest;
-        latest = null;
-        Activity activity = activity(host.getContext());
-        if (anchor != null && anchor.activity.get() == activity && activity != null && !anchor.bounds.isEmpty()
-                && (anchor.detached == 0 || SystemClock.uptimeMillis() - anchor.detached < 1000)) {
-            Rect frame = new Rect();
-            host.getWindowVisibleDisplayFrame(frame);
-            View content = popup.getContentView();
-            if (content != null && frame.width() > 0) {
-                content.measure(View.MeasureSpec.makeMeasureSpec(frame.width(), View.MeasureSpec.AT_MOST),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                int width = popup.getWidth() > 0 ? popup.getWidth() : content.getMeasuredWidth();
-                x = submenuLeft(anchor.bounds, frame, width, edgeGap(content)) - frame.left;
-                y = Math.max(0, anchor.bounds.top - frame.top);
-                gravity = Gravity.TOP | Gravity.LEFT;
+        try {
+            Anchor anchor = latest;
+            latest = null;
+            Activity activity = host == null ? null : activity(host.getContext());
+            if (anchor != null && anchor.activity.get() == activity && activity != null && !anchor.bounds.isEmpty()
+                    && (anchor.detached == 0 || SystemClock.uptimeMillis() - anchor.detached < 1000)) {
+                Rect frame = new Rect();
+                host.getWindowVisibleDisplayFrame(frame);
+                View content = popup.getContentView();
+                if (content != null && frame.width() > 0) {
+                    content.measure(View.MeasureSpec.makeMeasureSpec(frame.width(), View.MeasureSpec.AT_MOST),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    int width = popup.getWidth() > 0 ? popup.getWidth() : content.getMeasuredWidth();
+                    x = submenuLeft(anchor.bounds, frame, width, edgeGap(content)) - frame.left;
+                    y = Math.max(0, anchor.bounds.top - frame.top);
+                    gravity = Gravity.TOP | Gravity.LEFT;
+                }
             }
+        } catch (Throwable ignored) {
+            // Keep native dimensions, animations and overflow behavior on an unexpected layout.
         }
-        // Keep native dimensions, animations and overflow behavior; do not cap menu height.
         popup.showAtLocation(host, gravity, x, y);
     }
 
     private static Activity activity(Context context) {
+        if (context == null) return null;
         while (context instanceof ContextWrapper) {
             if (context instanceof Activity) return (Activity) context;
             Context next = ((ContextWrapper) context).getBaseContext();
@@ -180,19 +195,23 @@ public final class MessageMenuPosition {
             activity = new WeakReference<>(activity(view.getContext()));
         }
         @Override public boolean onPreDraw() {
-            View view = content.get();
-            if (view != null && view.isShown() && view.getWidth() > 0 && view.getHeight() > 0) {
-                int[] location = new int[2];
-                view.getLocationOnScreen(location);
-                bounds.set(location[0], location[1], location[0] + view.getWidth(), location[1] + view.getHeight());
-            }
+            try {
+                View view = content.get();
+                if (view != null && view.isShown() && view.getWidth() > 0 && view.getHeight() > 0) {
+                    int[] location = new int[2];
+                    view.getLocationOnScreen(location);
+                    bounds.set(location[0], location[1], location[0] + view.getWidth(), location[1] + view.getHeight());
+                }
+            } catch (Throwable ignored) { }
             return true;
         }
         @Override public void onViewAttachedToWindow(View view) { detached = 0; }
         @Override public void onViewDetachedFromWindow(View view) {
-            detached = SystemClock.uptimeMillis();
-            if (view.getViewTreeObserver().isAlive()) view.getViewTreeObserver().removeOnPreDrawListener(this);
-            view.removeOnAttachStateChangeListener(this);
+            try {
+                detached = SystemClock.uptimeMillis();
+                if (view.getViewTreeObserver().isAlive()) view.getViewTreeObserver().removeOnPreDrawListener(this);
+                view.removeOnAttachStateChangeListener(this);
+            } catch (Throwable ignored) { }
         }
     }
 }
