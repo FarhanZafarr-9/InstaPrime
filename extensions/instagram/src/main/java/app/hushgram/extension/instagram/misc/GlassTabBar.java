@@ -3478,10 +3478,23 @@ public final class GlassTabBar {
                 clearBadgeRings(tab);
                 if (iconId != 0) recolor(tab.findViewById(iconId), iconColor);
                 Drawable own = tab.getBackground();
-                if (own == null || touchFeedbackOnly(own)) continue;
-                tab.setBackground(null);
-                HookStatus.counted(FamilyNames.GLASS_TAB_BAR, COUNT_TAB_BACKGROUND);
-                diagnose("tab background taken off: " + own.getClass().getName(), null);
+                if (own != null && !touchFeedbackOnly(own)) {
+                    tab.setBackground(null);
+                    HookStatus.counted(FamilyNames.GLASS_TAB_BAR, COUNT_TAB_BACKGROUND);
+                    diagnose("tab background taken off: " + own.getClass().getName(), null);
+                }
+                // 459 can carry the selected tab's capsule as its foreground or its icon's own background.
+                Drawable foreground = tab.getForeground();
+                if (foreground != null && !touchFeedbackOnly(foreground)) {
+                    tab.setForeground(null);
+                    HookStatus.counted(FamilyNames.GLASS_TAB_BAR, COUNT_TAB_BACKGROUND);
+                }
+                View icon = iconId == 0 ? null : tab.findViewById(iconId);
+                Drawable iconBackground = icon == null ? null : icon.getBackground();
+                if (iconBackground != null && !touchFeedbackOnly(iconBackground)) {
+                    icon.setBackground(null);
+                    HookStatus.counted(FamilyNames.GLASS_TAB_BAR, COUNT_TAB_BACKGROUND);
+                }
             }
             View parent = bar.getParent() instanceof View ? (View) bar.getParent() : null;
             int width = parent != null && parent.getWidth() > 0 ? parent.getWidth()
