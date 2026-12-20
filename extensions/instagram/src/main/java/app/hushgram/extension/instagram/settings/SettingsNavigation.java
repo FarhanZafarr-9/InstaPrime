@@ -336,17 +336,33 @@ final class SettingsNavigation {
                     Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_MESSAGES.key));
         } else if (icon.equals(SettingsIcons.REELS) && id.endsWith("::gestures")) {
             bands(node, keys(Settings.STOP_REELS_SCROLLING.key, Settings.REEL_SCROLL_FROM_PROFILE.key,
-                    Settings.REEL_SCROLL_FROM_SEARCH.key, Settings.REEL_SCROLL_FROM_AUDIO.key, Settings.REEL_SWIPE_TO_PROFILE.key, Settings.REEL_LINK_TAB_BAR.key));
+                            Settings.REEL_SCROLL_FROM_SEARCH.key, Settings.REEL_SCROLL_FROM_AUDIO.key),
+                    keys(Settings.REEL_CAP.key, Settings.REEL_CAP_COUNT.key, Settings.REEL_CAP_BREAK.key,
+                            Settings.SCROLL_BREAK.key, Settings.SCROLL_BREAK_LENGTH.key),
+                    keys(Settings.SWIPE_SAVED_REELS.key, Settings.SWIPE_LIKED_REELS.key, Settings.REEL_SWIPE_TO_PROFILE.key),
+                    keys(Settings.REEL_LINK_TAB_BAR.key, Settings.REEL_SEARCH_TAB_BAR.key),
+                    keys(Settings.REEL_TAP_BUTTON_FIRST.key, Settings.REEL_LONG_PRESS_BUTTONS.key,
+                            Settings.REEL_NO_LONG_PRESS_MENU.key));
         } else if (icon.equals(SettingsIcons.REELS) && id.endsWith("::overlays")) {
             bands(node, keys(Settings.HIDE_REEL_CHIPS.key, Settings.HIDE_REEL_SEARCH_PILL.key,
                             Settings.HIDE_REEL_PRODUCT_PILLS.key, Settings.HIDE_REEL_POLL_PILLS.key),
+                    keys(Settings.HIDE_AI_HEADER_LABELS.key, Settings.HIDE_REEL_HEADER_LINE.key,
+                            Settings.REEL_HEADER_LINE_HIDDEN.key, Settings.HIDE_REEL_AUTHOR_PHOTO.key,
+                            Settings.SHOW_REEL_POST_TIME.key, Settings.REEL_POST_TIME_SECONDS.key,
+                            Settings.REEL_POST_TIME_AGO.key),
+                    keys(Settings.HIDE_REEL_CAPTIONS.key, Settings.EXPAND_REEL_CAPTIONS.key,
+                            Settings.REEL_CAPTION_LINES.key, Settings.HIDE_REEL_HASHTAGS.key,
+                            Settings.REEL_CAPTION_IN_COMMENTS.key),
                     keys(Settings.HIDE_REEL_SOCIAL_FOOTER.key, Settings.HIDE_REEL_COMMENT_BAR.key,
                             Settings.HIDE_REEL_COMMENT_BAR_EVERYWHERE.key, Settings.KEEP_REEL_COMMENT_BAR_SPACE.key,
-                            Settings.HIDE_REEL_REPLY_BAR.key));
+                            Settings.HIDE_REEL_REPLY_BAR.key, Settings.HIDE_REEL_PAUSE_ICON.key));
         } else if (icon.equals(SettingsIcons.REELS) && id.endsWith("::buttons")) {
-            bands(node, keys(Settings.HIDE_REEL_FOLLOW_BUTTON.key, Settings.HIDE_REEL_SAVE_BUTTON.key,
-                            Settings.HIDE_REEL_LIKE_BUTTON.key, Settings.HIDE_REEL_COMMENT_BUTTON.key),
-                    keys(Settings.MUTE_BUTTON_ON_REELS.key, Settings.MUTE_BUTTON_IN_CLEAR_MODE.key));
+            bands(node, keys(Settings.HIDE_REEL_FOLLOW_BUTTON.key, Settings.HIDE_REEL_LIKE_BUTTON.key,
+                            Settings.HIDE_REEL_COMMENT_BUTTON.key, Settings.HIDE_REEL_SAVE_BUTTON.key,
+                            Settings.HIDE_REEL_MORE_BUTTON.key),
+                    keys(Settings.TEXT_BUTTON_ON_REELS.key, Settings.FULL_SCREEN_BUTTON_ON_REELS.key,
+                            Settings.PLAY_PAUSE_BUTTON_ON_REELS.key, Settings.MUTE_BUTTON_ON_REELS.key,
+                            Settings.MUTE_BUTTON_IN_CLEAR_MODE.key));
         } else {
             // Preserve source order and existing headings. Break only at a feature boundary,
             // and never between a control and any of its dependent controls further down the page.
@@ -364,11 +380,18 @@ final class SettingsNavigation {
             sectionStarts.removeAll(node.rows);
             bands(node, keys(Settings.HIDE_FEED_REELS.key, Settings.HIDE_REELS_SUGGESTIONS.key, Settings.HIDE_REEL_INTEREST.key,
                             Settings.HIDE_REELS_STORIES.key, Settings.HIDE_REELS_THREADS.key),
-                    keys(Settings.HIDE_LIVE_REELS.key, Settings.HIDE_PAID_PARTNERSHIP_REELS.key, Settings.HIDE_AI_LABELED_REELS.key),
-                    keys(Settings.HIDE_LOW_VIEW_REELS.key, Settings.MIN_REEL_VIEWS.key, Settings.MAX_REEL_VIEWS.key, Settings.MIN_REEL_LIKES.key),
-                    keys(Settings.MIN_REEL_LIKES_PER_1000.key, Settings.MIN_REEL_COMMENTS_PER_1000.key),
+                    keys(Settings.HIDE_LIVE_REELS.key, Settings.HIDE_PAID_PARTNERSHIP_REELS.key,
+                            Settings.HIDE_AI_LABELED_REELS.key, Settings.HIDE_SEEN_REELS.key),
+                    keys(Settings.HIDE_LOW_VIEW_REELS.key, Settings.MIN_REEL_VIEWS.key, Settings.MAX_REEL_VIEWS.key,
+                            Settings.MIN_REEL_LIKES.key, Settings.MAX_REEL_LIKES.key),
+                    keys(Settings.MIN_REEL_LIKES_PER_1000.key, Settings.MIN_REEL_COMMENTS.key, Settings.MAX_REEL_COMMENTS.key,
+                            Settings.MIN_REEL_COMMENTS_PER_1000.key, Settings.MIN_REEL_SHARES.key, Settings.MAX_REEL_SHARES.key,
+                            Settings.MIN_REEL_SAVES.key, Settings.MAX_REEL_SAVES.key),
                     keys(Settings.MIN_REEL_SECONDS.key, Settings.MAX_REEL_SECONDS.key, Settings.MAX_REEL_AGE_DAYS.key),
-                    keys(Settings.REELS_NEWEST_FIRST.key, Settings.HIDE_LOW_VIEW_HOME.key));
+                    keys(Settings.REELS_NEWEST_FIRST.key, Settings.HIDE_LOW_VIEW_HOME.key),
+                    keys(Settings.HIDE_REEL_LIKE_COUNT.key, Settings.HIDE_REEL_COMMENT_COUNT.key,
+                            Settings.HIDE_REEL_REPOST_COUNT.key, Settings.HIDE_REEL_SHARE_COUNT.key,
+                            Settings.HIDE_REEL_SAVE_COUNT.key, Settings.SHOW_REEL_VIEW_COUNT.key));
             return;
         }
         if (icon.equals(SettingsIcons.PERSON) && id.endsWith("::profile-history")) {
@@ -484,90 +507,113 @@ final class SettingsNavigation {
             remainder(node, L10n.t("Appearance"));
         }
         if (icon.equals(SettingsIcons.REELS)) {
-            split(node, "words-sounds", L10n.t("Words, languages, and sounds"), keys(Settings.HIDE_CAPTION_WORD_REELS.key,
-                    Settings.HIDE_CAPTION_WORD_HOME.key, Settings.HIDE_CAPTION_WORD_COMMENTS.key, Settings.HIDE_CAPTION_WORD_SEARCH.key, Settings.REELS_BLOCKED_WORDS.key,
+            split(node, "words-sounds", L10n.t("Words, languages, and sounds"), keys(
+                    Settings.HIDE_CAPTION_WORD_REELS.key, Settings.HIDE_CAPTION_WORD_HOME.key,
+                    Settings.HIDE_CAPTION_WORD_COMMENTS.key, Settings.HIDE_CAPTION_WORD_SEARCH.key,
+                    Settings.REELS_BLOCKED_WORDS.key, Settings.CAPTION_WORDS_AS_PATTERNS.key,
                     Settings.HIDE_OTHER_LANGUAGE_REELS.key, Settings.HIDE_OTHER_LANGUAGE_HOME.key,
                     Settings.REELS_KEPT_LANGUAGES.key, Settings.HIDE_SOUND_REELS.key,
-                    HushgramPreferenceFragment.HIDDEN_SOUNDS_ROW));
-            split(node, "reels-header", L10n.t("Reels header and tabs"), keys(Settings.KEEP_REELS_TOP_BAR.key,
-                    Settings.HIDE_REELS_TOP_BAR.key, Settings.HIDE_REELS_CREATE_BUTTON.key,
-                    Settings.HIDE_SAVED_REELS_CREATE_BUTTON.key, Settings.HIDE_REELS_YOUR_ALGORITHM.key,
-                    Settings.HIDE_REELS_FRIENDS_TAB.key, Settings.SHOW_REELS_FRIENDS_TAB.key, Settings.PICK_FRIENDS_TAB.key,
-                    Settings.HIDE_REEL_HEADER_LINE.key,
-                    Settings.HIDE_OTHER_REELS_TOP_BAR.key,
-                    Settings.FRIENDS_TAB_SEEN.key));
-            split(node, "likes", L10n.t("Likes and double taps"), keys(Settings.TURN_OFF_DOUBLE_TAP_LIKE.key,
-                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_POSTS.key, Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_REELS.key,
-                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_COMMENTS.key, Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_MESSAGES.key,
-                    Settings.CHANGE_LIKE_ANIMATION.key, Settings.LIKE_ANIMATION.key, Settings.GROW_LIKE_HEART.key,
-                    Settings.HEART_COUNT.key));
-            split(node, "skip-speed", L10n.t("Skipping and speed"), keys(Settings.DOUBLE_TAP_SKIP_REELS.key,
-                    Settings.DOUBLE_TAP_SKIP_REELS_SECONDS.key, Settings.HIDE_REEL_2X_POPUP.key,
-                    Settings.SPEED_BUTTON_ON_REELS.key, Settings.SPEED_IN_REEL_MENU.key, Settings.KEEP_REEL_SPEED.key,
-                    Settings.REEL_SKIP_ARROWS.key,
-                    Settings.AUTO_SCROLL_IN_REEL_MENU.key));
-            split(node, "content", L10n.t("Content filters"), keys(Settings.HIDE_FEED_REELS.key, Settings.HIDE_REELS_SUGGESTIONS.key,
-                    Settings.HIDE_LIVE_REELS.key, Settings.HIDE_PAID_PARTNERSHIP_REELS.key, Settings.HIDE_AI_LABELED_REELS.key, Settings.HIDE_CAPTION_WORD_REELS.key,
-                    Settings.HIDE_CAPTION_WORD_HOME.key, Settings.HIDE_CAPTION_WORD_COMMENTS.key, Settings.HIDE_CAPTION_WORD_SEARCH.key, Settings.HIDE_SOUND_REELS.key, Settings.REELS_BLOCKED_WORDS.key,
-                    Settings.HIDE_OTHER_LANGUAGE_REELS.key, Settings.HIDE_OTHER_LANGUAGE_HOME.key, Settings.REELS_KEPT_LANGUAGES.key,
-                    Settings.HIDE_LOW_VIEW_REELS.key, Settings.MIN_REEL_VIEWS.key, Settings.MIN_REEL_LIKES.key,
-                    HushgramPreferenceFragment.HIDDEN_SOUNDS_ROW,
-                    Settings.HIDE_REEL_INTEREST.key,
-                    Settings.HIDE_REELS_STORIES.key,
-                    Settings.HIDE_REELS_THREADS.key,
-                    Settings.MAX_REEL_VIEWS.key,
-                    Settings.MIN_REEL_LIKES_PER_1000.key,
-                    Settings.MIN_REEL_COMMENTS_PER_1000.key,
-                    Settings.MIN_REEL_SECONDS.key,
-                    Settings.MAX_REEL_SECONDS.key,
-                    Settings.MAX_REEL_AGE_DAYS.key,
-                    Settings.REELS_NEWEST_FIRST.key,
-                    Settings.HIDE_LOW_VIEW_HOME.key));
-            split(node, "playback", L10n.t("Playback and progress"), keys(Settings.KEEP_REEL_SPEED.key, Settings.REEL_SEEK_BAR.key,
-                    Settings.REEL_SEEK_THUMB.key, Settings.BIG_REEL_SEEK_BAR.key, Settings.DM_REEL_SEEK_BAR.key,
-                    Settings.PHOTO_REEL_SEEK_BAR.key, Settings.REEL_AUTO_ADVANCE.key, Settings.KEEP_REEL_AUTO_SCROLL.key,
-                    Settings.REEL_SCREEN_SLEEP.key,
-                    Settings.HIDE_REEL_SEEK_BAR.key,
-                    Settings.PLAY_ONE_REEL.key,
-                    Settings.REEL_AUTO_SCROLL_HELD_OFF.key));
-            split(node, "gestures", L10n.t("Gestures and scrolling"), keys(Settings.TURN_OFF_DOUBLE_TAP_LIKE.key,
-                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_POSTS.key, Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_REELS.key,
-                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_COMMENTS.key, Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_MESSAGES.key,
-                    Settings.CHANGE_LIKE_ANIMATION.key, Settings.LIKE_ANIMATION.key, Settings.GROW_LIKE_HEART.key,
-                    Settings.STOP_REELS_SCROLLING.key, Settings.REEL_SCROLL_FROM_PROFILE.key, Settings.REEL_SCROLL_FROM_SEARCH.key,
-                    Settings.REEL_SCROLL_FROM_AUDIO.key, Settings.REEL_CAP.key, Settings.REEL_CAP_COUNT.key,
-                    Settings.REEL_CAP_BREAK.key, Settings.REEL_SWIPE_TO_PROFILE.key, Settings.REEL_LINK_TAB_BAR.key, Settings.SCROLL_BREAK.key, Settings.SCROLL_BREAK_LENGTH.key,
-                    Settings.PINCH_CLEAR_MODE.key,
-                    Settings.HIDE_CLEAR_MODE_EXIT_BUTTON.key));
-            split(node, "actions", L10n.t("Downloads and actions"), keys(Settings.REEL_DOWNLOAD_BUTTON_ASKS.key, Settings.OPEN_REEL_LINKS_FIRST.key, Settings.DOWNLOAD_REELS.key, Settings.DOWNLOAD_REEL_COVER.key, Settings.DOWNLOAD_REEL_AUDIO.key, Settings.FIND_REEL_ORIGIN.key, Settings.FIND_REEL_ORIGIN_ON_TAP.key, Settings.REEL_NOT_INTERESTED_BUTTON.key, Settings.REEL_BLOCK_BUTTON.key, Settings.DONT_SEND_REEL_WATCH_HISTORY.key,
-                    Settings.DOWNLOAD_REEL_SONG.key));
-            split(node, "player", L10n.t("Player layout"), keys(Settings.FULL_SCREEN_REELS.key, Settings.FULL_SCREEN_HIDES.key,
-                    Settings.FILL_REEL_SCREEN.key, Settings.FIT_REEL_SCREEN.key, Settings.BLUR_REEL_BARS.key,
-                    Settings.PINCH_ZOOM_REELS.key, Settings.KEEP_REELS_TOP_BAR.key, Settings.HIDE_REELS_TOP_BAR.key,
-                    Settings.HIDE_REELS_CREATE_BUTTON.key, Settings.HIDE_SAVED_REELS_CREATE_BUTTON.key, Settings.REEL_PROFILE_TAB_BAR.key, Settings.HIDE_REELS_YOUR_ALGORITHM.key,
-                    Settings.HIDE_REELS_FRIENDS_TAB.key, Settings.SHOW_REELS_FRIENDS_TAB.key, Settings.PICK_FRIENDS_TAB.key,
-                    Settings.REEL_ABOVE_COMMENTS.key));
-            split(node, "buttons", L10n.t("Buttons and controls"), keys(Settings.HIDE_REEL_LIKE_BUTTON.key, Settings.HIDE_REEL_COMMENT_BUTTON.key, Settings.MUTE_BUTTON_ON_REELS.key, Settings.MUTE_BUTTON_IN_CLEAR_MODE.key, Settings.HIDE_REEL_FOLLOW_BUTTON.key,
-                    Settings.HIDE_REEL_SAVE_BUTTON.key, Settings.TEXT_BUTTON_ON_REELS.key, Settings.SPEED_BUTTON_ON_REELS.key,
-                    Settings.FULL_SCREEN_BUTTON_ON_REELS.key,
-                    Settings.HIDE_REEL_LIKE_COUNT.key,
-                    Settings.HIDE_REEL_COMMENT_COUNT.key,
-                    Settings.HIDE_REEL_REPOST_COUNT.key,
-                    Settings.HIDE_REEL_SHARE_COUNT.key,
-                    Settings.HIDE_REEL_SAVE_COUNT.key));
+                    HushgramPreferenceFragment.HIDDEN_SOUNDS_ROW, Settings.HIDE_SOUND_HOME.key
+            ));
+            split(node, "reels-header", L10n.t("Reels header and tabs"), keys(
+                    Settings.KEEP_REELS_TOP_BAR.key, Settings.HIDE_REELS_TOP_BAR.key,
+                    Settings.HIDE_REELS_CREATE_BUTTON.key, Settings.HIDE_SAVED_REELS_CREATE_BUTTON.key,
+                    Settings.HIDE_REELS_YOUR_ALGORITHM.key, Settings.HIDE_REELS_FRIENDS_TAB.key,
+                    Settings.SHOW_REELS_FRIENDS_TAB.key, Settings.PICK_FRIENDS_TAB.key,
+                    Settings.HIDE_OTHER_REELS_TOP_BAR.key, Settings.REELS_START_ON_FOLLOWING.key
+            ));
+            split(node, "likes", L10n.t("Likes and double taps"), keys(
+                    Settings.TURN_OFF_DOUBLE_TAP_LIKE.key, Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_POSTS.key,
+                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_REELS.key,
+                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_COMMENTS.key,
+                    Settings.TURN_OFF_DOUBLE_TAP_LIKE_ON_MESSAGES.key, Settings.CHANGE_LIKE_ANIMATION.key,
+                    Settings.LIKE_ANIMATION.key, Settings.GROW_LIKE_HEART.key,
+                    HushgramPreferenceFragment.LIKE_PICTURE_KEY, HushgramPreferenceFragment.REMOVE_LIKE_PICTURE_KEY
+            ));
+            split(node, "skip-speed", L10n.t("Skipping and speed"), keys(
+                    Settings.DOUBLE_TAP_SKIP_REELS.key, Settings.DOUBLE_TAP_SKIP_REELS_SECONDS.key,
+                    Settings.REEL_SKIP_ARROWS.key, Settings.HIDE_REEL_2X_POPUP.key,
+                    Settings.HIDE_REEL_LOCK_MESSAGE.key, Settings.KEEP_REEL_SPEED.key, Settings.SLIDE_HOLD_SPEED.key,
+                    Settings.SPEED_BUTTON_ON_REELS.key, Settings.SPEED_ON_BUTTON.key,
+                    Settings.SPEED_BUTTON_STEPS.key, Settings.SPEED_STEP_LIST.key, Settings.SPEED_IN_REEL_MENU.key
+            ));
+            split(node, "content", L10n.t("Content filters"), keys(
+                    Settings.HIDE_FEED_REELS.key, Settings.HIDE_REELS_SUGGESTIONS.key, Settings.HIDE_LIVE_REELS.key,
+                    Settings.HIDE_PAID_PARTNERSHIP_REELS.key, Settings.HIDE_AI_LABELED_REELS.key,
+                    Settings.HIDE_SEEN_REELS.key, Settings.HIDE_LOW_VIEW_REELS.key, Settings.MIN_REEL_VIEWS.key,
+                    Settings.MAX_REEL_VIEWS.key, Settings.MIN_REEL_LIKES.key, Settings.MAX_REEL_LIKES.key,
+                    Settings.MIN_REEL_LIKES_PER_1000.key, Settings.MIN_REEL_COMMENTS.key,
+                    Settings.MAX_REEL_COMMENTS.key, Settings.MIN_REEL_COMMENTS_PER_1000.key,
+                    Settings.MIN_REEL_SHARES.key, Settings.MAX_REEL_SHARES.key, Settings.MIN_REEL_SAVES.key,
+                    Settings.MAX_REEL_SAVES.key, Settings.MIN_REEL_SECONDS.key, Settings.MAX_REEL_SECONDS.key,
+                    Settings.MAX_REEL_AGE_DAYS.key, Settings.REELS_NEWEST_FIRST.key, Settings.HIDE_LOW_VIEW_HOME.key,
+                    Settings.HIDE_REEL_INTEREST.key, Settings.HIDE_REELS_STORIES.key,
+                    Settings.HIDE_REELS_THREADS.key, Settings.HIDE_REEL_LIKE_COUNT.key,
+                    Settings.HIDE_REEL_COMMENT_COUNT.key, Settings.HIDE_REEL_REPOST_COUNT.key,
+                    Settings.HIDE_REEL_SHARE_COUNT.key, Settings.HIDE_REEL_SAVE_COUNT.key,
+                    Settings.SHOW_REEL_VIEW_COUNT.key
+            ));
+            split(node, "playback", L10n.t("Playback and progress"), keys(
+                    Settings.REEL_SEEK_BAR.key, Settings.REEL_SEEK_THUMB.key, Settings.BIG_REEL_SEEK_BAR.key,
+                    Settings.DM_REEL_SEEK_BAR.key, Settings.PHOTO_REEL_SEEK_BAR.key, Settings.REEL_SEEK_LINE_UP.key,
+                    Settings.REEL_SEEK_ON_GESTURE_LINE.key, Settings.REEL_SEEK_GESTURE_GAP.key,
+                    Settings.HIDE_REEL_SEEK_BAR.key, Settings.REEL_AUTO_ADVANCE.key,
+                    Settings.KEEP_REEL_AUTO_SCROLL.key, Settings.AUTO_SCROLL_IN_REEL_MENU.key,
+                    Settings.REEL_SCREEN_SLEEP.key, Settings.PLAY_ONE_REEL.key
+            ));
+            split(node, "gestures", L10n.t("Gestures and scrolling"), keys(
+                    Settings.STOP_REELS_SCROLLING.key, Settings.REEL_SCROLL_FROM_PROFILE.key,
+                    Settings.REEL_SCROLL_FROM_SEARCH.key, Settings.REEL_SCROLL_FROM_AUDIO.key, Settings.REEL_CAP.key,
+                    Settings.REEL_CAP_COUNT.key, Settings.REEL_CAP_BREAK.key, Settings.SCROLL_BREAK.key,
+                    Settings.SCROLL_BREAK_LENGTH.key, Settings.SWIPE_SAVED_REELS.key, Settings.SWIPE_LIKED_REELS.key,
+                    Settings.REEL_SWIPE_TO_PROFILE.key, Settings.REEL_LINK_TAB_BAR.key,
+                    Settings.REEL_SEARCH_TAB_BAR.key, Settings.REEL_TAP_BUTTON_FIRST.key,
+                    Settings.REEL_LONG_PRESS_BUTTONS.key, Settings.REEL_NO_LONG_PRESS_MENU.key
+            ));
+            split(node, "actions", L10n.t("Downloads and actions"), keys(
+                    Settings.REEL_DOWNLOAD_BUTTON_ASKS.key, Settings.OPEN_REEL_LINKS_FIRST.key,
+                    Settings.HIDE_LINK_SHARER.key, Settings.DOWNLOAD_REELS.key, Settings.DOWNLOAD_REEL_COVER.key,
+                    Settings.DOWNLOAD_REEL_AUDIO.key, Settings.DOWNLOAD_REEL_SONG.key, Settings.FIND_REEL_ORIGIN.key,
+                    Settings.FIND_REEL_ORIGIN_ON_TAP.key, Settings.REEL_NOT_INTERESTED_BUTTON.key,
+                    Settings.REEL_INTERESTED_BUTTON.key, Settings.REEL_BLOCK_BUTTON.key,
+                    Settings.WHOLE_REEL_IN_REEL_MENU.key, Settings.REEL_DONT_SUGGEST.key,
+                    Settings.DONT_SEND_REEL_WATCH_HISTORY.key
+            ));
+            split(node, "player", L10n.t("Player layout"), keys(
+                    Settings.FULL_SCREEN_REELS.key, Settings.FULL_SCREEN_HIDES.key, Settings.FILL_REEL_SCREEN.key,
+                    Settings.FIT_REEL_SCREEN.key, Settings.BLUR_REEL_BARS.key, Settings.PINCH_ZOOM_REELS.key,
+                    Settings.REEL_TAB_BAR_GAP.key, Settings.REEL_PROFILE_TAB_BAR.key,
+                    Settings.REEL_ABOVE_COMMENTS.key, Settings.SOUND_BUTTON_ON_REEL.key,
+                    Settings.COMMENTS_UNDER_REEL.key, Settings.REEL_ABOVE_SHEETS.key
+            ));
+            split(node, "buttons", L10n.t("Buttons and controls"), keys(
+                    Settings.HIDE_REEL_FOLLOW_BUTTON.key, Settings.HIDE_REEL_LIKE_BUTTON.key,
+                    Settings.HIDE_REEL_COMMENT_BUTTON.key, Settings.HIDE_REEL_SAVE_BUTTON.key,
+                    Settings.HIDE_REEL_MORE_BUTTON.key, Settings.TEXT_BUTTON_ON_REELS.key,
+                    Settings.FULL_SCREEN_BUTTON_ON_REELS.key, Settings.MUTE_BUTTON_ON_REELS.key,
+                    Settings.MUTE_BUTTON_IN_CLEAR_MODE.key, Settings.PLAY_PAUSE_BUTTON_ON_REELS.key
+            ));
             split(node, "overlays", L10n.t("Overlays and details"), keys(
-                    Settings.HIDE_REEL_CHIPS.key, Settings.HIDE_REEL_SEARCH_PILL.key, Settings.HIDE_REEL_PRODUCT_PILLS.key,
-                    Settings.HIDE_REEL_POLL_PILLS.key, Settings.HIDE_REEL_SOCIAL_FOOTER.key, Settings.HIDE_REEL_COMMENT_BAR.key,
-                    Settings.HIDE_REEL_COMMENT_BAR_EVERYWHERE.key, Settings.KEEP_REEL_COMMENT_BAR_SPACE.key, Settings.HIDE_REEL_REPLY_BAR.key,
-                    Settings.SHOW_REEL_POST_TIME.key,
-                    Settings.REEL_POST_TIME_SECONDS.key, Settings.REEL_POST_TIME_AGO.key,
-                    Settings.HIDE_REEL_PAUSE_ICON.key,
-                    Settings.EXPAND_REEL_CAPTIONS.key,
-                    Settings.HIDE_REEL_LOCK_MESSAGE.key));
-            split(node, "clear-mode", L10n.t("Clear mode and burn-in"), keys(Settings.KEEP_REEL_CLEAR_MODE.key,
-                    Settings.START_REEL_CLEAR_MODE.key, Settings.QUIET_REEL_CLEAR_MODE.key, Settings.CLEAR_MODE_SEEK_BAR.key,
+                    Settings.HIDE_REEL_CHIPS.key, Settings.HIDE_REEL_SEARCH_PILL.key,
+                    Settings.HIDE_REEL_PRODUCT_PILLS.key, Settings.HIDE_REEL_POLL_PILLS.key,
+                    Settings.HIDE_AI_HEADER_LABELS.key, Settings.HIDE_REEL_HEADER_LINE.key,
+                    Settings.REEL_HEADER_LINE_HIDDEN.key, Settings.HIDE_REEL_AUTHOR_PHOTO.key,
+                    Settings.SHOW_REEL_POST_TIME.key, Settings.REEL_POST_TIME_SECONDS.key,
+                    Settings.REEL_POST_TIME_AGO.key, Settings.HIDE_REEL_CAPTIONS.key,
+                    Settings.EXPAND_REEL_CAPTIONS.key, Settings.REEL_CAPTION_LINES.key,
+                    Settings.HIDE_REEL_HASHTAGS.key, Settings.REEL_CAPTION_IN_COMMENTS.key,
+                    Settings.HIDE_REEL_SOCIAL_FOOTER.key, Settings.HIDE_REEL_COMMENT_BAR.key,
+                    Settings.HIDE_REEL_COMMENT_BAR_EVERYWHERE.key, Settings.KEEP_REEL_COMMENT_BAR_SPACE.key,
+                    Settings.HIDE_REEL_REPLY_BAR.key, Settings.HIDE_REEL_PAUSE_ICON.key
+            ));
+            split(node, "clear-mode", L10n.t("Clear mode and burn-in"), keys(
+                    Settings.KEEP_REEL_CLEAR_MODE.key, Settings.START_REEL_CLEAR_MODE.key,
+                    Settings.QUIET_REEL_CLEAR_MODE.key, Settings.CLEAR_MODE_SEEK_BAR.key,
+                    Settings.PINCH_CLEAR_MODE.key, Settings.HIDE_CLEAR_MODE_EXIT_BUTTON.key,
                     Settings.BURN_IN_GUARD.key, Settings.BURN_IN_WAIT.key, Settings.BURN_IN_STAY_DIM.key,
-                    Settings.BURN_IN_LIGHT_WHEN_PAUSED.key, Settings.BURN_IN_STORIES.key));
+                    Settings.BURN_IN_LIGHT_WHEN_PAUSED.key, Settings.BURN_IN_DIM_HEART.key,
+                    Settings.BURN_IN_STORIES.key
+            ));
             remainder(node, L10n.t("Appearance"));
         }
         if (icon.equals(SettingsIcons.STORIES)) {
